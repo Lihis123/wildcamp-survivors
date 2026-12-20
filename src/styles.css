@@ -506,6 +506,20 @@ li {
   box-shadow: 0 0 12px rgba(255, 209, 102, 0.4);
 }
 
+.cmd-dash-fill {
+  background: linear-gradient(180deg, rgba(143, 210, 255, 0.42), rgba(63, 155, 232, 0.56));
+}
+
+.cmd-dash.is-ready {
+  border-color: #8fd2ff;
+  box-shadow: 0 0 14px rgba(143, 210, 255, 0.45);
+}
+
+.cmd-dash:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
 .cmd-burst:disabled {
   cursor: default;
   opacity: 0.82;

@@ -43,6 +43,7 @@ export function enterDawn(state: GameState): void {
   state.projectiles = [];
   state.zones = [];
   state.rallyPoint = null;
+  state.focusTargetId = null;
 
   const bonusTimber = 15;
   const bonusEssence = 10 + state.day * 5;
@@ -83,6 +84,7 @@ export function beginNextMorning(state: GameState): void {
   state.player.vx = 0;
   state.player.vy = 0;
   state.rallyPoint = null;
+  state.focusTargetId = null;
 
   const count = state.companions.length;
   for (let i = 0; i < count; i++) {

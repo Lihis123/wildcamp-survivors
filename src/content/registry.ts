@@ -108,6 +108,8 @@ export interface EnemyDef {
   height: number;
   attackRange: number;
   attackCooldown: number;
+  attackWindup?: number;
+  aoeSlamRadius?: number;
   burstReward: number;
   essenceReward: number;
   cost: number;

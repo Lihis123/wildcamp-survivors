@@ -92,6 +92,7 @@ export type StatId =
   | 'range'
   | 'moveSpeed'
   | 'maxHp'
+  | 'dashCooldown'
   | 'burstGain'
   | 'campDamageTaken'
   | 'campThorns'
@@ -310,6 +311,12 @@ export interface GameEventMap {
     day: number;
     companions: readonly CompanionInstance[];
   };
+  onDash: {
+    x: number;
+    y: number;
+    dirX: number;
+    dirY: number;
+  };
 }
 
 export type GameEventName = keyof GameEventMap;
@@ -378,6 +385,11 @@ export interface PlayerState {
   walkPhase: number;
   invulnTimer: number;
   hitFlash: number;
+  dashTimer: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  dashDirX: number;
+  dashDirY: number;
 }
 
 export interface CompanionInstance {
@@ -425,6 +437,12 @@ export interface EnemyInstance {
   damage: number;
   attackRange: number;
   attackCooldown: number;
+  attackWindupTimer: number;
+  attackWindupDuration: number;
+  windupTargetKind: 'camp' | 'player' | 'companion' | null;
+  windupTargetId: string | null;
+  windupOriginX: number;
+  windupOriginY: number;
   facing: number;
   walkPhase: number;
   hitFlash: number;
@@ -641,6 +659,7 @@ export interface InputState {
   rallyWorldPos: Vec2 | null;
   recallPressed: boolean;
   burstPressed: boolean;
+  dashPressed: boolean;
   startNightPressed: boolean;
 }
 
@@ -670,6 +689,7 @@ export interface GameState {
   wave: WaveState;
   draftCards: DraftCard[];
   rallyPoint: Vec2 | null;
+  focusTargetId: string | null;
   resources: ResourceStock;
   modifiers: Modifier[];
   relics: RelicId[];

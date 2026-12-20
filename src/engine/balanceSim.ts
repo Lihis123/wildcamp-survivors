@@ -233,6 +233,9 @@ function buildBotInput(state: GameState): InputState {
       // Bias slightly back toward camp so the trainer orbits instead of fleeing to border
       input.moveX = dx / d - state.player.x * 0.0015;
       input.moveY = dy / d - state.player.y * 0.0015;
+      if (closestPlayerDist < 45 && state.player.dashCooldown <= 0) {
+        input.dashPressed = true;
+      }
     } else {
       const fainted = state.companions.find((c) => c.fainted);
       if (fainted && closestPlayerDist > 85) {

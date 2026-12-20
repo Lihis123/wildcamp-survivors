@@ -14,6 +14,7 @@ export interface HudActions {
   onOpenCamp: () => void;
   onStartNight: () => void;
   onPause: () => void;
+  onDash: () => void;
   onRecall: () => void;
   onBurst: () => void;
 }
@@ -47,6 +48,9 @@ export class HudController {
   private bossBar = document.getElementById('hud-boss-bar') as HTMLElement;
   private buffRow = document.getElementById('hud-buffs') as HTMLElement;
   private partyStrip = document.getElementById('hud-party') as HTMLElement;
+  private btnDash = document.getElementById('btn-dash') as HTMLButtonElement | null;
+  private dashFill = document.getElementById('hud-dash-fill') as HTMLElement | null;
+  private dashText = document.getElementById('hud-dash-text') as HTMLElement | null;
   private btnRecall = document.getElementById('btn-recall') as HTMLButtonElement;
   private btnBurst = document.getElementById('btn-burst') as HTMLButtonElement;
   private burstFill = document.getElementById('hud-burst-fill') as HTMLElement;
@@ -60,6 +64,7 @@ export class HudController {
     this.btnCampUpgrades.addEventListener('click', () => actions.onOpenCamp());
     this.btnStartNight.addEventListener('click', () => actions.onStartNight());
     this.btnPause.addEventListener('click', () => actions.onPause());
+    this.btnDash?.addEventListener('click', () => actions.onDash());
     this.btnRecall.addEventListener('click', () => actions.onRecall());
     this.btnBurst.addEventListener('click', () => actions.onBurst());
   }
@@ -200,8 +205,18 @@ export class HudController {
       refs.fill.style.width = `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%`;
     }
 
-    // Trainer command buttons (Burst gated on NIGHT)
-    this.btnRecall.classList.toggle('is-active', state.rallyPoint !== null);
+    // Trainer command buttons (Dash cooldown, Recall/Focus active, Burst gated on NIGHT)
+    if (this.btnDash && this.dashFill && this.dashText) {
+      const cd = state.player.dashCooldown;
+      const maxCd = Math.max(0.01, state.player.dashMaxCooldown);
+      const dashReady = cd <= 0;
+      const fillPct = dashReady ? 100 : Math.max(0, Math.min(100, (1 - cd / maxCd) * 100));
+      this.dashFill.style.height = `${fillPct}%`;
+      this.dashText.textContent = dashReady ? 'Shift' : `${cd.toFixed(1)}s`;
+      this.btnDash.classList.toggle('is-ready', dashReady);
+      this.btnDash.disabled = !dashReady;
+    }
+    this.btnRecall.classList.toggle('is-active', state.rallyPoint !== null || state.focusTargetId !== null);
     const pct = Math.floor((state.burstCharge / state.burstMax) * 100);
     const full = pct >= 100;
     const ready =

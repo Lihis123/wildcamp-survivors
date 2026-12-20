@@ -139,6 +139,14 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (!Array.isArray(candidate.modifiers)) {
       candidate.modifiers = [];
     }
+    if (candidate.focusTargetId === undefined) {
+      candidate.focusTargetId = null;
+    }
+    if (typeof candidate.player.dashTimer !== 'number') candidate.player.dashTimer = 0;
+    if (typeof candidate.player.dashCooldown !== 'number') candidate.player.dashCooldown = 0;
+    if (typeof candidate.player.dashMaxCooldown !== 'number') candidate.player.dashMaxCooldown = 2.4;
+    if (typeof candidate.player.dashDirX !== 'number') candidate.player.dashDirX = 1;
+    if (typeof candidate.player.dashDirY !== 'number') candidate.player.dashDirY = 0;
 
     // Ensure biome exists (fallback to default biome def if removed)
     const biome = getBiomeDef(candidate.map.biome);
@@ -157,6 +165,12 @@ export function deserializeRun(rawJson: string): GameState | null {
         if (!Array.isArray(e.statuses)) e.statuses = [];
         if (typeof e.chargeWindup !== 'number') e.chargeWindup = 0;
         if (!Array.isArray(e.chargeHitIds)) e.chargeHitIds = [];
+        if (typeof e.attackWindupTimer !== 'number') e.attackWindupTimer = 0;
+        if (typeof e.attackWindupDuration !== 'number') e.attackWindupDuration = 0;
+        if (e.windupTargetKind === undefined) e.windupTargetKind = null;
+        if (e.windupTargetId === undefined) e.windupTargetId = null;
+        if (typeof e.windupOriginX !== 'number') e.windupOriginX = e.x;
+        if (typeof e.windupOriginY !== 'number') e.windupOriginY = e.y;
       }
     } else {
       candidate.enemies = [];

@@ -139,6 +139,7 @@ const hud = new HudController({
       dialogs.showPause();
     }
   },
+  onDash: () => input.triggerDash(),
   onRecall: () => input.triggerRecall(),
   onBurst: () => input.triggerBurst()
 });

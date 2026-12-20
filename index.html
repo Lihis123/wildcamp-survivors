@@ -87,6 +87,11 @@
           <div id="hud-party" class="party-strip" aria-label="Companion squad"></div>
 
           <div class="command-cluster">
+            <button id="btn-dash" type="button" class="cmd-btn cmd-dash" aria-label="Dash (dodge)">
+              <span id="hud-dash-fill" class="cmd-fill cmd-dash-fill"></span>
+              <span class="cmd-title">DASH</span>
+              <span id="hud-dash-text" class="cmd-sub">Shift</span>
+            </button>
             <button id="btn-recall" type="button" class="cmd-btn cmd-recall" aria-label="Recall companions to trainer">
               <span class="cmd-title">RECALL</span>
               <span class="cmd-sub">Key R</span>
@@ -108,8 +113,8 @@
             Draft elemental companions each morning, explore a newly generated map by day to reinforce your persistent camp and capture shrines, then survive escalating waves each night.
           </p>
           <ul class="feature-list">
-            <li><strong>Controls (PC):</strong> WASD / Arrows to move · Click to Rally · R Recall · Space/E Burst · C Camp · N Start Night</li>
-            <li><strong>Controls (Touch):</strong> Left-side drag to move · Tap battlefield to Rally · Right buttons for Recall &amp; Burst</li>
+            <li><strong>Controls (PC):</strong> WASD / Arrows move · Shift Dash · Click Enemy Focus / Ground Rally · R Recall · Space/E Burst · C Camp · N Start Night</li>
+            <li><strong>Controls (Touch):</strong> Left-side drag to move · Tap enemy to Focus / ground to Rally · Right buttons for Dash, Recall &amp; Burst</li>
             <li><strong>Rules:</strong> Protect both Trainer HP and Camp HP. Duplicate cards upgrade companions and evolve them at Lv.3 &amp; Lv.5.</li>
           </ul>
           <div class="modal-actions">
@@ -175,7 +180,7 @@
           <section class="pause-section">
             <h2>Controls</h2>
             <p class="small-copy">
-              Move with WASD/Arrows or left-screen touch drag. Click or tap the battlefield to drop a Rally Beacon. Use <strong>Recall (R)</strong> to bring companions back and <strong>Burst (Space/E)</strong> when charged to fire all ultimates.
+              Move with WASD/Arrows or left-screen touch drag. Press <strong>Shift</strong> (or Dash button) for a brief invulnerable dodge. Click an enemy to <strong>Focus</strong> fire, or click the ground to drop a Rally Beacon. Use <strong>Recall (R)</strong> to clear Rally/Focus and <strong>Burst (Space/E)</strong> during Night when charged.
             </p>
           </section>
           <form method="dialog" class="modal-actions">

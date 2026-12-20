@@ -21,6 +21,162 @@ import {
 } from './combat';
 import type { SimulationSystem } from './types';
 
+function resolveWindupAttack(
+  state: Parameters<SimulationSystem['run']>[0],
+  e: EnemyInstance,
+  def: ReturnType<typeof getEnemyDef>,
+  mods: Parameters<SimulationSystem['run']>[1]['mods'],
+  campThorns: number
+): void {
+  e.attackCooldown = def.attackCooldown;
+  const targetKind = e.windupTargetKind;
+  const targetId = e.windupTargetId;
+  const ox = e.windupOriginX;
+  const oy = e.windupOriginY;
+  e.windupTargetKind = null;
+  e.windupTargetId = null;
+
+  // AoE Slam attack (e.g. Brute, Boss)
+  if (def.aoeSlamRadius && def.aoeSlamRadius > 0) {
+    const r = def.aoeSlamRadius;
+    state.effects.push({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'ring',
+      x: ox,
+      y: oy,
+      z: 0,
+      color: '#ff6b6b',
+      radius: r,
+      life: 0.35,
+      maxLife: 0.35
+    });
+    addShake(state, e.isBoss ? 7 : 4.5, 0.2);
+
+    const playerDist = Math.hypot(state.player.x - ox, state.player.y - oy);
+    if (state.player.hp > 0) {
+      if (playerDist <= r + state.player.radius) {
+        applyDamageToPlayer(state, e.damage, e.element, e.id);
+      } else if (targetKind === 'player') {
+        addFloatingText(
+          state,
+          'DODGED!',
+          state.player.x,
+          state.player.y,
+          state.player.height + 20,
+          '#8fd2ff',
+          0.95,
+          0.65,
+          { priority: 'low' }
+        );
+      }
+    }
+
+    for (const comp of state.companions) {
+      if (comp.fainted) continue;
+      if (Math.hypot(comp.x - ox, comp.y - oy) <= r + comp.radius) {
+        applyDamageToCompanion(state, comp, e.damage, e.element, e.id);
+      }
+    }
+
+    if (Math.hypot(state.camp.x - ox, state.camp.y - oy) <= r + state.camp.radius) {
+      const applied = applyCampHit(state, e.damage, e.element, e.id, mods);
+      addFloatingText(
+        state,
+        applied > 0 ? `-${Math.round(applied)} CAMP` : 'SHIELD!',
+        state.camp.x + (Math.random() - 0.5) * 26,
+        state.camp.y,
+        52,
+        applied > 0 ? '#ff9966' : '#80d8ff',
+        1.05,
+        0.75,
+        { priority: 'normal' }
+      );
+      if (campThorns > 0) {
+        dealDamageToEnemy(state, e, campThorns, 'earth', undefined, { sourceId: 'camp' });
+      }
+    }
+    return;
+  }
+
+  // Ranged projectile attack
+  if (def.attackMode === 'projectile') {
+    const angle = Math.atan2(oy - e.y, ox - e.x);
+    const pSpeed = def.projectileSpeed ?? 265;
+    const pLife = def.projectileLife ?? 1.25;
+    state.projectiles.push({
+      id: `proj-${state.nextEntityId++}`,
+      owner: 'enemy',
+      sourceId: e.id,
+      element: e.element,
+      x: e.x,
+      y: e.y,
+      z: 18,
+      vx: Math.cos(angle) * pSpeed,
+      vy: Math.sin(angle) * pSpeed,
+      vz: 0,
+      gravity: 0,
+      radius: def.projectileRadius ?? 7,
+      damage: e.damage,
+      pierce: 0,
+      hitIds: [],
+      life: pLife,
+      maxLife: pLife,
+      splashRadius: 0,
+      color: getElementMeta(e.element).color
+    });
+    return;
+  }
+
+  // Single-target melee attack (dodgeable by moving/dashing out before windup finishes)
+  const hitPad = 16;
+  if (targetKind === 'player') {
+    if (state.player.hp <= 0) return;
+    const d = Math.hypot(state.player.x - e.x, state.player.y - e.y);
+    if (d <= e.attackRange + state.player.radius + hitPad) {
+      applyDamageToPlayer(state, e.damage, e.element, e.id);
+    } else {
+      addFloatingText(
+        state,
+        'DODGED!',
+        state.player.x,
+        state.player.y,
+        state.player.height + 20,
+        '#8fd2ff',
+        0.95,
+        0.65,
+        { priority: 'low' }
+      );
+    }
+  } else if (targetKind === 'companion' && targetId) {
+    const comp = state.companions.find((c) => c.id === targetId && !c.fainted);
+    if (!comp) return;
+    const d = Math.hypot(comp.x - e.x, comp.y - e.y);
+    if (d <= e.attackRange + comp.radius + hitPad) {
+      applyDamageToCompanion(state, comp, e.damage, e.element, e.id);
+    }
+  } else {
+    const d = Math.hypot(state.camp.x - e.x, state.camp.y - e.y);
+    if (d <= e.attackRange + state.camp.radius + hitPad) {
+      const applied = applyCampHit(state, e.damage, e.element, e.id, mods);
+      addShake(state, 4, 0.14);
+      addFloatingText(
+        state,
+        applied > 0 ? `-${Math.round(applied)} CAMP` : 'SHIELD!',
+        state.camp.x + (Math.random() - 0.5) * 26,
+        state.camp.y,
+        52,
+        applied > 0 ? '#ff9966' : '#80d8ff',
+        1.05,
+        0.75,
+        { priority: 'normal' }
+      );
+      if (campThorns > 0) {
+        dealDamageToEnemy(state, e, campThorns, 'earth', undefined, { sourceId: 'camp' });
+      }
+    }
+  }
+}
+
 export const enemySystem: SimulationSystem = {
   name: 'enemy',
   phases: ['NIGHT'],
@@ -46,18 +202,58 @@ export const enemySystem: SimulationSystem = {
         });
       });
 
-      if (e.hp <= 0 || isActionPrevented(e)) continue;
+      if (e.hp <= 0) continue;
+
+      if (isActionPrevented(e)) {
+        // Stun interrupts windup telegraphs!
+        if (e.attackWindupTimer > 0) {
+          e.attackWindupTimer = 0;
+          e.windupTargetKind = null;
+          e.windupTargetId = null;
+        }
+        continue;
+      }
 
       const slowMult = getStatusMoveSpeedMultiplier(e);
       const def = getEnemyDef(e.archetype);
 
+      // Process active attack windup telegraph
+      if (e.attackWindupTimer > 0) {
+        e.attackWindupTimer -= dt;
+        e.vx = 0;
+        e.vy = 0;
+        e.facing = Math.atan2(e.windupOriginY - e.y, e.windupOriginX - e.x);
+        if (e.attackWindupTimer <= 0) {
+          e.attackWindupTimer = 0;
+          resolveWindupAttack(state, e, def, mods, campThorns);
+        }
+        resolveCircleCollisions(state, e, e.radius, false);
+        continue;
+      }
+
+      // Target selection: Tank taunt overrides normal priority within taunt range
       let targetKind: 'camp' | 'player' | 'companion' = 'camp';
       let targetX = state.camp.x;
       let targetY = state.camp.y;
       let targetRadius = state.camp.radius;
       let targetComp: CompanionInstance | null = null;
 
-      if (def.targetPriority !== 'camp_only' && def.aggroRadius > 0) {
+      const tauntRange = def.targetPriority === 'camp_only' ? 115 : 185;
+      let bestTauntDist = tauntRange;
+      for (const comp of state.companions) {
+        if (comp.fainted || comp.role !== 'tank') continue;
+        const dc = Math.hypot(comp.x - e.x, comp.y - e.y);
+        if (dc < bestTauntDist) {
+          bestTauntDist = dc;
+          targetKind = 'companion';
+          targetX = comp.x;
+          targetY = comp.y;
+          targetRadius = comp.radius;
+          targetComp = comp;
+        }
+      }
+
+      if (!targetComp && def.targetPriority !== 'camp_only' && def.aggroRadius > 0) {
         const dPlayer = Math.hypot(state.player.x - e.x, state.player.y - e.y);
         let bestDist = def.aggroRadius;
         if (dPlayer < bestDist && state.player.hp > 0) {
@@ -178,54 +374,16 @@ export const enemySystem: SimulationSystem = {
       if (!lungeHandled) {
         if (dist <= e.attackRange + targetRadius) {
           if (e.attackCooldown <= 0) {
-            e.attackCooldown = def.attackCooldown;
-            if (def.attackMode === 'projectile') {
-              const angle = Math.atan2(dy, dx);
-              const pSpeed = def.projectileSpeed ?? 265;
-              const pLife = def.projectileLife ?? 1.25;
-              state.projectiles.push({
-                id: `proj-${state.nextEntityId++}`,
-                owner: 'enemy',
-                sourceId: e.id,
-                element: e.element,
-                x: e.x,
-                y: e.y,
-                z: 18,
-                vx: Math.cos(angle) * pSpeed,
-                vy: Math.sin(angle) * pSpeed,
-                vz: 0,
-                gravity: 0,
-                radius: def.projectileRadius ?? 7,
-                damage: e.damage,
-                pierce: 0,
-                hitIds: [],
-                life: pLife,
-                maxLife: pLife,
-                splashRadius: 0,
-                color: getElementMeta(e.element).color
-              });
-            } else if (targetKind === 'player') {
-              applyDamageToPlayer(state, e.damage, e.element, e.id);
-            } else if (targetKind === 'companion' && targetComp) {
-              applyDamageToCompanion(state, targetComp, e.damage, e.element, e.id);
-            } else {
-              const applied = applyCampHit(state, e.damage, e.element, e.id, mods);
-              addShake(state, 4, 0.14);
-              addFloatingText(
-                state,
-                applied > 0 ? `-${Math.round(applied)} CAMP` : 'SHIELD!',
-                state.camp.x + (Math.random() - 0.5) * 26,
-                state.camp.y,
-                52,
-                applied > 0 ? '#ff9966' : '#80d8ff',
-                1.05,
-                0.75,
-                { priority: 'normal' }
-              );
-              if (campThorns > 0) {
-                dealDamageToEnemy(state, e, campThorns, 'earth', undefined, { sourceId: 'camp' });
-              }
-            }
+            const windup = def.attackWindup ?? 0.25;
+            e.attackWindupTimer = windup;
+            e.attackWindupDuration = windup;
+            e.windupTargetKind = targetKind;
+            e.windupTargetId = targetComp?.id ?? targetKind;
+            e.windupOriginX = def.aoeSlamRadius ? e.x : targetX;
+            e.windupOriginY = def.aoeSlamRadius ? e.y : targetY;
+            e.vx = 0;
+            e.vy = 0;
+            e.facing = Math.atan2(dy, dx);
           }
         } else {
           let dirX = 0;
@@ -239,7 +397,6 @@ export const enemySystem: SimulationSystem = {
             dirY = dy / dist;
           }
 
-          // Spatial hash neighbor separation (scales past 100+ enemies)
           const neighbors = enemyGrid.queryRadius(e.x, e.y, e.radius + 16, neighborsBuf);
           for (let j = 0; j < neighbors.length; j++) {
             const other = neighbors[j];
@@ -277,6 +434,9 @@ export const enemySystem: SimulationSystem = {
     for (let i = state.enemies.length - 1; i >= 0; i--) {
       const e = state.enemies[i];
       if (e.hp <= 0) {
+        if (state.focusTargetId === e.id) {
+          state.focusTargetId = null;
+        }
         const def = getEnemyDef(e.archetype);
         state.burstCharge = Math.min(state.burstMax, state.burstCharge + def.burstReward * burstMult);
         state.resources.essence += Math.round(def.essenceReward * essenceMult);

@@ -1,5 +1,5 @@
 import { hasAnyAffordableCampAction } from '../engine/camp';
-import { getBiomeDef } from '../content/index';
+import { getBiomeDef, getEnemyDef } from '../content/index';
 import { getElementMeta } from '../engine/elements';
 import { getStatValue } from '../engine/modifiers';
 import type { GameState } from '../engine/types';
@@ -205,6 +205,46 @@ export class Renderer {
       ctx.setLineDash([6 * zoom, 5 * zoom]);
       ctx.beginPath();
       ctx.ellipse(rp.x, rp.y, 48 * pulse * zoom, 48 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Focus target reticle on ground
+    if (state.focusTargetId) {
+      const target = state.enemies.find((e) => e.id === state.focusTargetId && e.hp > 0);
+      if (target) {
+        const tp = worldToScreen(target.x, target.y, 0, cam, vp);
+        const pulse = 1 + Math.sin(state.time * 10) * 0.1;
+        const rx = (target.radius + 14) * pulse * zoom;
+        const ry = rx * GROUND_TILT;
+        ctx.save();
+        ctx.strokeStyle = '#ff5f6d';
+        ctx.lineWidth = Math.max(2.2, 3.2 * zoom);
+        ctx.beginPath();
+        ctx.ellipse(tp.x, tp.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Enemy AoE slam windup warning circles
+    for (const e of state.enemies) {
+      if (e.attackWindupTimer <= 0 || e.attackWindupDuration <= 0) continue;
+      const def = getEnemyDef(e.archetype);
+      if (!def.aoeSlamRadius || def.aoeSlamRadius <= 0) continue;
+      const wp = worldToScreen(e.windupOriginX, e.windupOriginY, 0, cam, vp);
+      const frac = 1 - Math.max(0, Math.min(1, e.attackWindupTimer / e.attackWindupDuration));
+      const rx = def.aoeSlamRadius * zoom;
+      const ry = rx * GROUND_TILT;
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 80, 75, ${0.14 + frac * 0.22})`;
+      ctx.beginPath();
+      ctx.ellipse(wp.x, wp.y, rx * frac, ry * frac, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 110, 95, ${0.55 + frac * 0.35})`;
+      ctx.lineWidth = Math.max(2, 2.8 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(wp.x, wp.y, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }

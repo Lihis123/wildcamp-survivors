@@ -1,67 +1,154 @@
+import { emitGameEvent } from '../events';
+import { computeStat } from '../modifiers';
+import type { EnemyInstance } from '../types';
 import { resolveCircleCollisions } from './collision';
 import { addFloatingText, triggerSynergyBurst } from './combat';
 import { enterDusk } from './phaseSystem';
 import type { SimulationSystem } from './types';
+
+const DASH_DURATION = 0.18;
+const DASH_SPEED_MULT = 3.1;
+const DASH_INVULN_DURATION = 0.24;
+const DASH_BASE_COOLDOWN = 2.4;
 
 export const playerSystem: SimulationSystem = {
   name: 'player',
   phases: ['DAY', 'DUSK', 'NIGHT', 'DAWN'],
   run(state, ctx) {
     const { input, dt, mods, enemyGrid } = ctx;
+    const p = state.player;
 
-    if (state.player.invulnTimer > 0) {
-      state.player.invulnTimer = Math.max(0, state.player.invulnTimer - dt);
-    }
-    if (state.player.hitFlash > 0) {
-      state.player.hitFlash = Math.max(0, state.player.hitFlash - dt);
-    }
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+    if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
 
     const mMag = Math.hypot(input.moveX, input.moveY);
-    if (mMag > 0.01) {
-      const scale = mMag > 1 ? 1 / mMag : 1;
-      state.player.vx = input.moveX * scale * state.player.speed;
-      state.player.vy = input.moveY * scale * state.player.speed;
-      state.player.x += state.player.vx * dt;
-      state.player.y += state.player.vy * dt;
-      state.player.facing = Math.atan2(state.player.vy, state.player.vx);
-      state.player.walkPhase += dt * 11;
-      state.player.z = Math.abs(Math.sin(state.player.walkPhase)) * 4.5;
-    } else {
-      state.player.vx = 0;
-      state.player.vy = 0;
-      state.player.z = 0;
-    }
-    resolveCircleCollisions(state, state.player, state.player.radius, false);
 
+    // Trainer Dash (brief invulnerability + high-speed burst)
+    if (input.dashPressed && p.dashCooldown <= 0 && p.dashTimer <= 0 && p.hp > 0) {
+      let dirX = Math.cos(p.facing);
+      let dirY = Math.sin(p.facing);
+      if (mMag > 0.01) {
+        dirX = input.moveX / mMag;
+        dirY = input.moveY / mMag;
+      }
+      p.dashDirX = dirX;
+      p.dashDirY = dirY;
+      p.dashTimer = DASH_DURATION;
+      p.dashMaxCooldown = Math.max(0.6, computeStat(DASH_BASE_COOLDOWN, 'dashCooldown', mods));
+      p.dashCooldown = p.dashMaxCooldown;
+      p.invulnTimer = Math.max(p.invulnTimer, DASH_INVULN_DURATION);
+      p.facing = Math.atan2(dirY, dirX);
+      state.effects.push({
+        id: `fx-${state.nextEntityId++}`,
+        kind: 'ring',
+        x: p.x,
+        y: p.y,
+        z: 0,
+        color: '#8fd2ff',
+        radius: 38,
+        life: 0.25,
+        maxLife: 0.25
+      });
+      emitGameEvent(state, 'onDash', { x: p.x, y: p.y, dirX, dirY });
+    }
+
+    if (p.dashTimer > 0) {
+      const dashSpeed = p.speed * DASH_SPEED_MULT;
+      p.vx = p.dashDirX * dashSpeed;
+      p.vy = p.dashDirY * dashSpeed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z = 8;
+    } else if (mMag > 0.01) {
+      const scale = mMag > 1 ? 1 / mMag : 1;
+      p.vx = input.moveX * scale * p.speed;
+      p.vy = input.moveY * scale * p.speed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.facing = Math.atan2(p.vy, p.vx);
+      p.walkPhase += dt * 11;
+      p.z = Math.abs(Math.sin(p.walkPhase)) * 4.5;
+    } else {
+      p.vx = 0;
+      p.vy = 0;
+      p.z = 0;
+    }
+    resolveCircleCollisions(state, p, p.radius, false);
+
+    // Click-to-Focus enemy during NIGHT, otherwise drop Rally Beacon
     if (input.rallyWorldPos) {
       const rp = { x: input.rallyWorldPos.x, y: input.rallyWorldPos.y };
-      const maxR = state.map.worldRadius - 42;
-      const d = Math.hypot(rp.x, rp.y);
-      if (d > maxR && d > 1e-4) {
-        rp.x = (rp.x / d) * maxR;
-        rp.y = (rp.y / d) * maxR;
+      let focused: EnemyInstance | null = null;
+      if (state.phase === 'NIGHT') {
+        const candidates = enemyGrid.queryRadius(rp.x, rp.y, 44);
+        let bestD = Infinity;
+        for (const e of candidates) {
+          if (e.hp <= 0) continue;
+          const d = Math.hypot(e.x - rp.x, e.y - rp.y);
+          const pickRadius = Math.max(36, e.radius + 22);
+          if (d <= pickRadius && d < bestD) {
+            bestD = d;
+            focused = e;
+          }
+        }
       }
-      state.rallyPoint = rp;
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'ring',
-        x: rp.x,
-        y: rp.y,
-        z: 0,
-        color: '#ffd166',
-        radius: 52,
-        life: 0.35,
-        maxLife: 0.35
-      });
+
+      if (focused) {
+        state.focusTargetId = focused.id;
+        state.effects.push({
+          id: `fx-${state.nextEntityId++}`,
+          kind: 'ring',
+          x: focused.x,
+          y: focused.y,
+          z: 0,
+          color: '#ff5f6d',
+          radius: focused.radius + 20,
+          life: 0.35,
+          maxLife: 0.35
+        });
+        addFloatingText(
+          state,
+          'FOCUS!',
+          focused.x,
+          focused.y,
+          focused.height + 24,
+          '#ff8a96',
+          1.0,
+          0.75,
+          { priority: 'normal' }
+        );
+      } else {
+        const maxR = state.map.worldRadius - 42;
+        const d = Math.hypot(rp.x, rp.y);
+        if (d > maxR && d > 1e-4) {
+          rp.x = (rp.x / d) * maxR;
+          rp.y = (rp.y / d) * maxR;
+        }
+        state.rallyPoint = rp;
+        state.effects.push({
+          id: `fx-${state.nextEntityId++}`,
+          kind: 'ring',
+          x: rp.x,
+          y: rp.y,
+          z: 0,
+          color: '#ffd166',
+          radius: 52,
+          life: 0.35,
+          maxLife: 0.35
+        });
+      }
     }
 
-    if (input.recallPressed && state.rallyPoint !== null) {
+    if (input.recallPressed && (state.rallyPoint !== null || state.focusTargetId !== null)) {
       state.rallyPoint = null;
+      state.focusTargetId = null;
       state.effects.push({
         id: `fx-${state.nextEntityId++}`,
         kind: 'ring',
-        x: state.player.x,
-        y: state.player.y,
+        x: p.x,
+        y: p.y,
         z: 0,
         color: '#80d8ff',
         radius: 68,
@@ -76,7 +163,7 @@ export const playerSystem: SimulationSystem = {
 
     if (input.startNightPressed && state.phase === 'DAY') {
       state.burstCharge = Math.min(state.burstMax, state.burstCharge + 15);
-      addFloatingText(state, '+15% BURST', state.player.x, state.player.y, 60, '#fff08a', 1.1, 1.0, {
+      addFloatingText(state, '+15% BURST', p.x, p.y, 60, '#fff08a', 1.1, 1.0, {
         priority: 'normal'
       });
       enterDusk(state);

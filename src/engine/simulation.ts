@@ -42,6 +42,7 @@ export function createEmptyInput(): InputState {
     rallyWorldPos: null,
     recallPressed: false,
     burstPressed: false,
+    dashPressed: false,
     startNightPressed: false
   };
 }
@@ -73,7 +74,12 @@ export function createNewGame(seed?: number): GameState {
       facing: 0,
       walkPhase: 0,
       invulnTimer: 0,
-      hitFlash: 0
+      hitFlash: 0,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashMaxCooldown: 2.4,
+      dashDirX: 1,
+      dashDirY: 0
     },
     companions: [],
     enemies: [],
@@ -93,6 +99,7 @@ export function createNewGame(seed?: number): GameState {
     },
     draftCards: [],
     rallyPoint: null,
+    focusTargetId: null,
     resources: {
       timber: 15,
       essence: 10

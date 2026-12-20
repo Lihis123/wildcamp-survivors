@@ -59,10 +59,17 @@ export const companionSystem: SimulationSystem = {
     const anchor: Vec2 = state.rallyPoint ?? { x: state.player.x, y: state.player.y };
     const reviveRate = Math.max(0.1, computeStat(1, 'reviveSpeed', mods));
 
+    // Clear stale focus target if dead or missing
+    if (state.focusTargetId) {
+      const aliveFocus = state.enemies.some((e) => e.id === state.focusTargetId && e.hp > 0);
+      if (!aliveFocus) state.focusTargetId = null;
+    }
+
     const combatTargets: (EnemyInstance | null)[] = new Array(activeCount).fill(null);
     if (state.phase === 'NIGHT' && state.enemies.length > 0) {
       const engageRadius = state.rallyPoint ? 340 : 410;
       const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
+      const packBuf: EnemyInstance[] = [];
       for (let i = 0; i < activeCount; i++) {
         const comp = state.companions[i];
         if (comp.fainted) continue;
@@ -76,7 +83,19 @@ export const companionSystem: SimulationSystem = {
           const typeBias = mult > 1.1 ? 0.72 : mult < 0.9 ? 1.25 : 1.0;
           const dCamp = Math.hypot(e.x, e.y);
           const campUrgency = dCamp < 240 ? 0.78 : 1.0;
-          const score = dAnchor * typeBias * campUrgency;
+          const focusBias = state.focusTargetId === e.id ? 0.1 : 1.0;
+          let packBias = 1.0;
+          if (comp.role === 'aoe') {
+            const pack = enemyGrid.queryRadius(e.x, e.y, 90, packBuf);
+            let aliveCount = 0;
+            for (let p = 0; p < pack.length; p++) {
+              if (pack[p].hp > 0) aliveCount++;
+            }
+            if (aliveCount > 1) {
+              packBias = 1 / (1 + Math.min(4, aliveCount - 1) * 0.22);
+            }
+          }
+          const score = dAnchor * typeBias * campUrgency * focusBias * packBias;
           if (score < bestScore) {
             bestScore = score;
             bestTarget = e;

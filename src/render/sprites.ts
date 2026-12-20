@@ -662,6 +662,15 @@ export function drawPlayer25D(
   const flip = Math.cos(player.facing) < -0.15 ? -1 : 1;
 
   ctx.save();
+  // Cyan dash aura while dashing
+  if (player.dashTimer > 0) {
+    ctx.strokeStyle = 'rgba(143, 210, 255, 0.85)';
+    ctx.lineWidth = Math.max(2, 3.5 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - h * 0.45, r * 1.45, h * 0.62, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.82;
+  }
   // Cloak / body upright trapezoid
   ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#335f8c';
   ctx.beginPath();
@@ -719,6 +728,15 @@ export function drawCompanion25D(
 
   ctx.save();
   if (comp.fainted) ctx.globalAlpha = 0.45;
+
+  // Tank role shield ground ring for clear silhouette readability
+  if (comp.role === 'tank' && !comp.fainted) {
+    ctx.strokeStyle = 'rgba(220, 232, 248, 0.48)';
+    ctx.lineWidth = Math.max(1.5, 2.4 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, r * 1.28, r * 1.28 * GROUND_TILT, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Stage 2/3 ground aura ellipse
   if (comp.stage >= 2 && !comp.fainted) {
@@ -823,8 +841,8 @@ export function drawEnemy25D(
     e.hitFlash > 0 ? '#ffffff' : (statusHint.tintColor ?? meta.dark);
 
   ctx.fillStyle = baseFill;
-  ctx.strokeStyle = meta.color;
-  ctx.lineWidth = Math.max(1.2, (e.isBoss ? 3 : 1.8) * zoom);
+  ctx.strokeStyle = e.attackWindupTimer > 0 ? '#ffd166' : meta.color;
+  ctx.lineWidth = Math.max(1.2, (e.isBoss ? 3 : e.attackWindupTimer > 0 ? 2.6 : 1.8) * zoom);
 
   if (def.visual.shape === 'wedge') {
     // Low spiky wedge silhouette

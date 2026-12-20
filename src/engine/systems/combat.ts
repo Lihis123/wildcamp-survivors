@@ -222,7 +222,8 @@ export function applyDamageToCompanion(
 ): void {
   if (comp.fainted) return;
   const mult = getElementMultiplier(attackerElement, comp.element);
-  const applied = Math.max(1, Math.round(rawDamage * mult * 0.85));
+  const roleMult = comp.role === 'tank' ? 0.8 : 1.0;
+  const applied = Math.max(1, Math.round(rawDamage * mult * 0.85 * roleMult));
   comp.hp = Math.max(0, comp.hp - applied);
   comp.hitFlash = 0.16;
   emitGameEvent(state, 'onHit', {
@@ -293,7 +294,14 @@ export function executeCompanionAttack(
     speciesId: comp.speciesId,
     tags: species.tags
   };
-  const dmg = Math.max(1, computeStat(stats.damage, 'damage', activeMods, ctx));
+  let dmg = Math.max(1, computeStat(stats.damage, 'damage', activeMods, ctx));
+  const targetDist = Math.hypot(target.x - comp.x, target.y - comp.y);
+  // Role combat perks: Striker executes focused/low-HP targets; Ranged deals bonus at distance
+  if (comp.role === 'striker' && (state.focusTargetId === target.id || target.hp / target.maxHp <= 0.4)) {
+    dmg *= 1.25;
+  } else if (comp.role === 'ranged' && targetDist >= 140) {
+    dmg *= 1.15;
+  }
   const atkSpd = Math.max(0.25, computeStat(1, 'attackSpeed', activeMods, ctx));
   const baseCd = computeStat(stats.cooldown, 'cooldown', activeMods, ctx);
 
@@ -318,6 +326,57 @@ export function executeCompanionAttack(
     },
     ABILITY_RUNTIME_OPS
   );
+
+  // Support role perk: triage-heal the most injured ally below 75% HP
+  if (comp.role === 'support') {
+    const healAmt = 4 + comp.stage * 2;
+    let lowestRatio = 0.75;
+    let healTarget: { x: number; y: number; apply: () => void } | null = null;
+
+    const pDist = Math.hypot(state.player.x - comp.x, state.player.y - comp.y);
+    const pRatio = state.player.hp / state.player.maxHp;
+    if (state.player.hp > 0 && pDist <= 240 && pRatio < lowestRatio) {
+      lowestRatio = pRatio;
+      healTarget = {
+        x: state.player.x,
+        y: state.player.y,
+        apply: () => {
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
+        }
+      };
+    }
+
+    for (const ally of state.companions) {
+      if (ally.fainted) continue;
+      const aDist = Math.hypot(ally.x - comp.x, ally.y - comp.y);
+      const aRatio = ally.hp / ally.maxHp;
+      if (aDist <= 240 && aRatio < lowestRatio) {
+        lowestRatio = aRatio;
+        healTarget = {
+          x: ally.x,
+          y: ally.y,
+          apply: () => {
+            ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+          }
+        };
+      }
+    }
+
+    if (healTarget) {
+      healTarget.apply();
+      state.effects.push({
+        id: `fx-${state.nextEntityId++}`,
+        kind: 'ring',
+        x: healTarget.x,
+        y: healTarget.y,
+        z: 4,
+        color: '#7df0a4',
+        radius: 26,
+        life: 0.25,
+        maxLife: 0.25
+      });
+    }
+  }
 }
 
 export function triggerSynergyBurst(

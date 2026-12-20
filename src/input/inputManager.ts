@@ -31,6 +31,7 @@ export class InputManager {
   private pendingRally: Vec2 | null = null;
   private pendingRecall = false;
   private pendingBurst = false;
+  private pendingDash = false;
   private pendingStartNight = false;
 
   constructor(
@@ -71,11 +72,16 @@ export class InputManager {
     this.pendingRally = null;
     this.pendingRecall = false;
     this.pendingBurst = false;
+    this.pendingDash = false;
     this.pendingStartNight = false;
   }
 
   triggerBurst(): void {
     this.pendingBurst = true;
+  }
+
+  triggerDash(): void {
+    this.pendingDash = true;
   }
 
   triggerRecall(): void {
@@ -128,12 +134,14 @@ export class InputManager {
       rallyWorldPos: this.pendingRally,
       recallPressed: this.pendingRecall,
       burstPressed: this.pendingBurst,
+      dashPressed: this.pendingDash,
       startNightPressed: this.pendingStartNight
     };
 
     this.pendingRally = null;
     this.pendingRecall = false;
     this.pendingBurst = false;
+    this.pendingDash = false;
     this.pendingStartNight = false;
     return state;
   }
@@ -162,6 +170,8 @@ export class InputManager {
 
     if (code === 'Space' || code === 'KeyE') {
       this.pendingBurst = true;
+    } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      this.pendingDash = true;
     } else if (code === 'KeyR' || code === 'KeyQ') {
       this.pendingRecall = true;
     } else if (code === 'KeyN') {
