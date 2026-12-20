@@ -5,7 +5,11 @@ import {
   getCampUpgradeCost,
   getCampUpgradePreview
 } from '../engine/camp';
-import { ELEMENT_INFO } from '../engine/elements';
+import {
+  getCoreElements,
+  getElementMatchupSummary,
+  getElementMeta
+} from '../engine/elements';
 import type { CampUpgradeId, DraftCard, GameState } from '../engine/types';
 
 export interface DialogCallbacks {
@@ -34,6 +38,7 @@ export class DialogsController {
 
   private draftEyebrow = document.getElementById('draft-eyebrow') as HTMLElement;
   private draftCardsContainer = document.getElementById('draft-cards') as HTMLElement;
+  private pauseTypeChart = document.getElementById('pause-type-chart') as HTMLElement | null;
   private gameOverHeading = document.getElementById('gameover-heading') as HTMLElement;
   private gameOverReason = document.getElementById('gameover-reason') as HTMLElement;
   private statNights = document.getElementById('stat-nights') as HTMLElement;
@@ -99,6 +104,36 @@ export class DialogsController {
         this.callbacks.onRestart();
       }
     });
+
+    this.renderTypeChart();
+  }
+
+  private renderTypeChart(): void {
+    if (!this.pauseTypeChart) return;
+    this.pauseTypeChart.replaceChildren();
+    for (const elId of getCoreElements()) {
+      const meta = getElementMeta(elId);
+      const summary = getElementMatchupSummary(elId);
+      const row = document.createElement('div');
+      row.className = 'type-row';
+
+      const chip = document.createElement('span');
+      chip.className = `el-chip el-${elId}`;
+      chip.style.backgroundColor = meta.color;
+      chip.textContent = meta.name;
+
+      const beatsText =
+        summary.beats.length > 0
+          ? summary.beats.map((id) => getElementMeta(id).name).join(', ')
+          : 'none';
+      const weakText =
+        summary.weakTo.length > 0
+          ? summary.weakTo.map((id) => getElementMeta(id).name).join(', ')
+          : 'none';
+
+      row.append(chip, document.createTextNode(` beats ${beatsText} · weak to ${weakText}`));
+      this.pauseTypeChart.appendChild(row);
+    }
   }
 
   get isAnyModalOpen(): boolean {
@@ -138,7 +173,7 @@ export class DialogsController {
 
     this.draftCardsContainer.replaceChildren();
     state.draftCards.forEach((card, idx) => {
-      const meta = ELEMENT_INFO[card.element];
+      const meta = getElementMeta(card.element);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = card.willEvolve
@@ -154,6 +189,7 @@ export class DialogsController {
       badgeRow.className = 'card-badges';
       const elChip = document.createElement('span');
       elChip.className = `el-chip el-${card.element}`;
+      elChip.style.backgroundColor = meta.color;
       elChip.textContent = `${meta.name} · ${card.role.toUpperCase()}`;
 
       const stateTag = document.createElement('span');
@@ -301,6 +337,7 @@ export class DialogsController {
 
   showPause(): void {
     if (this.titleDialog.open || this.draftDialog.open || this.campDialog.open || this.gameOverDialog.open) return;
+    this.renderTypeChart();
     if (!this.pauseDialog.open) this.pauseDialog.showModal();
   }
 
@@ -325,7 +362,7 @@ export class DialogsController {
 
     this.gameOverRoster.replaceChildren();
     for (const c of state.companions) {
-      const meta = ELEMENT_INFO[c.element];
+      const meta = getElementMeta(c.element);
       const chip = document.createElement('span');
       chip.className = 'roster-chip';
       chip.style.borderColor = meta.color;

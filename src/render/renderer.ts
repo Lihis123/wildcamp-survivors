@@ -1,5 +1,7 @@
 import { hasAnyAffordableCampAction } from '../engine/camp';
-import { ELEMENT_INFO } from '../engine/elements';
+import { getBiomeDef } from '../content/index';
+import { getElementMeta } from '../engine/elements';
+import { getStatValue } from '../engine/modifiers';
 import type { GameState } from '../engine/types';
 import {
   GROUND_TILT,
@@ -10,7 +12,6 @@ import {
   type Viewport
 } from './projection';
 import {
-  BIOME_PALETTES,
   drawCampStructure25D,
   drawCompanion25D,
   drawEffect,
@@ -97,7 +98,7 @@ export class Renderer {
     const cam = this.camera;
     const vp = this.viewport;
     const zoom = cam.zoom;
-    const palette = BIOME_PALETTES[state.map.biome];
+    const palette = getBiomeDef(state.map.biome).palette;
 
     // 1. Background fill & world ground ellipse
     ctx.fillStyle = palette.outer;
@@ -208,15 +209,23 @@ export class Renderer {
       ctx.restore();
     }
 
-    // Charger telegraph lines
+    // Charger windup telegraphs & active lunge streaks
     for (const e of state.enemies) {
       if (!e.chargeDir) continue;
       const a = worldToScreen(e.x, e.y, 0, cam, vp);
-      const b = worldToScreen(e.x + e.chargeDir.x * 110, e.y + e.chargeDir.y * 110, 0, cam, vp);
+      const b = worldToScreen(e.x + e.chargeDir.x * 130, e.y + e.chargeDir.y * 130, 0, cam, vp);
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 90, 70, 0.65)';
-      ctx.lineWidth = Math.max(4, 14 * zoom);
-      ctx.lineCap = 'round';
+      if (e.chargeWindup > 0) {
+        const pulse = 0.55 + Math.sin(state.time * 28) * 0.25;
+        ctx.strokeStyle = `rgba(255, 80, 65, ${pulse})`;
+        ctx.lineWidth = Math.max(3, 10 * zoom);
+        ctx.lineCap = 'round';
+        ctx.setLineDash([10 * zoom, 8 * zoom]);
+      } else {
+        ctx.strokeStyle = 'rgba(255, 130, 75, 0.85)';
+        ctx.lineWidth = Math.max(5, 16 * zoom);
+        ctx.lineCap = 'round';
+      }
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -407,12 +416,12 @@ export class Renderer {
     if (state.phase === 'DAY') {
       for (const s of state.map.shrines) {
         if (s.captured) continue;
-        this.drawEdgePointer(s.x, s.y, ELEMENT_INFO[s.element].light, 'SHRINE');
+        this.drawEdgePointer(s.x, s.y, getElementMeta(s.element).light, 'SHRINE');
       }
     } else if (state.phase === 'DUSK' || state.phase === 'NIGHT') {
       for (const p of state.map.portals) {
         if (!p.active) continue;
-        this.drawEdgePointer(p.x, p.y, ELEMENT_INFO[p.elements[0] ?? 'neutral'].color, '');
+        this.drawEdgePointer(p.x, p.y, getElementMeta(p.elements[0] ?? 'neutral').color, '');
       }
       const boss = state.enemies.find((e) => e.isBoss);
       if (boss) {
@@ -481,9 +490,10 @@ export class Renderer {
       lCtx.fill();
     };
 
-    // Campfire warm glow (scales with Hearth upgrade) + lanterns + watchtowers + totem
+    // Campfire warm glow (scales with campfireLightRadius modifier) + lanterns + watchtowers + totem
     const flicker = Math.sin(state.time * 8) * 14;
-    punchLight(0, 0, 20, 320 + state.camp.upgrades.hearth * 48 + flicker, 1);
+    const campLightRadius = getStatValue(state, 320, 'campfireLightRadius');
+    punchLight(0, 0, 20, campLightRadius + flicker, 1);
     for (const st of state.camp.structures) {
       if (st.kind === 'lantern') {
         punchLight(st.x, st.y, 44, 155, 0.85);
@@ -498,12 +508,12 @@ export class Renderer {
     punchLight(state.player.x, state.player.y, 18, 210, 0.95);
     for (const c of state.companions) {
       if (c.fainted) continue;
-      punchLight(c.x, c.y, 16, c.element === 'fire' || c.element === 'electric' ? 155 : 110, 0.82);
+      punchLight(c.x, c.y, 16, getElementMeta(c.element).emitsLight ? 155 : 110, 0.82);
     }
 
-    // Fire / electric projectiles
+    // Glowing projectiles
     for (const p of state.projectiles) {
-      if (p.element === 'fire' || p.element === 'electric') {
+      if (getElementMeta(p.element).emitsLight) {
         punchLight(p.x, p.y, p.z, 70, 0.65);
       }
     }

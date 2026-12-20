@@ -1,9 +1,14 @@
+import {
+  BIOMES_LIVE,
+  getAllBiomes,
+  getBiomeDef,
+  getCoreElements,
+  type BiomeDef
+} from '../content/index';
 import { CAMP_SAFE_RADIUS } from './camp';
-import { CORE_ELEMENTS } from './elements';
 import { hashSeed, mulberry32, pick, randInt, randRange, shuffle } from './rng';
 import type {
   BiomeId,
-  ElementType,
   GroundPatch,
   MapData,
   NavGrid,
@@ -20,88 +25,13 @@ const GRID_SIZE = 52;
 const GRID_CELL_SIZE = 50;
 const GRID_ORIGIN = -(GRID_SIZE * GRID_CELL_SIZE) / 2;
 
-export interface BiomeDefinition {
-  id: BiomeId;
-  name: string;
-  obstacleWeights: { kind: ObstacleKind; weight: number }[];
-  preferredElements: ElementType[];
-  clusterCount: number;
-  clusterSpread: number;
-}
+export type BiomeDefinition = BiomeDef;
+export const BIOMES: readonly BiomeDef[] = BIOMES_LIVE;
 
-export const BIOMES: readonly BiomeDefinition[] = [
-  {
-    id: 'woodland',
-    name: 'Whispering Woodland',
-    obstacleWeights: [
-      { kind: 'tree', weight: 62 },
-      { kind: 'rock', weight: 20 },
-      { kind: 'pond', weight: 12 },
-      { kind: 'pillar', weight: 6 }
-    ],
-    preferredElements: ['grass', 'earth', 'water'],
-    clusterCount: 15,
-    clusterSpread: 95
-  },
-  {
-    id: 'ashen',
-    name: 'Ashen Badlands',
-    obstacleWeights: [
-      { kind: 'rock', weight: 52 },
-      { kind: 'pillar', weight: 22 },
-      { kind: 'tree', weight: 16 },
-      { kind: 'ruin_wall', weight: 10 }
-    ],
-    preferredElements: ['fire', 'earth', 'electric'],
-    clusterCount: 14,
-    clusterSpread: 90
-  },
-  {
-    id: 'fen',
-    name: 'Misty Fen',
-    obstacleWeights: [
-      { kind: 'pond', weight: 32 },
-      { kind: 'tree', weight: 46 },
-      { kind: 'rock', weight: 14 },
-      { kind: 'pillar', weight: 8 }
-    ],
-    preferredElements: ['water', 'grass', 'electric'],
-    clusterCount: 14,
-    clusterSpread: 105
-  },
-  {
-    id: 'highlands',
-    name: 'Storm Highlands',
-    obstacleWeights: [
-      { kind: 'rock', weight: 40 },
-      { kind: 'pillar', weight: 28 },
-      { kind: 'tree', weight: 22 },
-      { kind: 'pond', weight: 10 }
-    ],
-    preferredElements: ['electric', 'earth', 'water'],
-    clusterCount: 13,
-    clusterSpread: 95
-  },
-  {
-    id: 'ruins',
-    name: 'Sunken Ruins',
-    obstacleWeights: [
-      { kind: 'ruin_wall', weight: 34 },
-      { kind: 'pillar', weight: 34 },
-      { kind: 'rock', weight: 18 },
-      { kind: 'pond', weight: 14 }
-    ],
-    preferredElements: ['earth', 'fire', 'grass'],
-    clusterCount: 14,
-    clusterSpread: 90
-  }
-];
-
-function getBiomeById(id: BiomeId): BiomeDefinition {
-  return BIOMES.find((b) => b.id === id) ?? BIOMES[0];
-}
-
-function pickWeightedKind(rng: () => number, weights: { kind: ObstacleKind; weight: number }[]): ObstacleKind {
+function pickWeightedKind(
+  rng: () => number,
+  weights: { kind: ObstacleKind; weight: number }[]
+): ObstacleKind {
   let total = 0;
   for (const w of weights) total += w.weight;
   let roll = rng() * total;
@@ -175,7 +105,6 @@ export function buildNavGrid(obstacles: Obstacle[], worldRadius: number): NavGri
     }
   }
 
-  // BFS from camp center
   const center = worldToGrid(0, 0);
   const startIdx = center.gy * GRID_SIZE + center.gx;
   blocked[startIdx] = 0;
@@ -212,7 +141,6 @@ export function buildNavGrid(obstacles: Obstacle[], worldRadius: number): NavGri
       if (!inGrid(nx, ny)) continue;
       const nIdx = ny * GRID_SIZE + nx;
       if (blocked[nIdx] || dist[nIdx] !== -1) continue;
-      // Avoid squeezing diagonally between two blocked orthogonal cells
       if (dx !== 0 && dy !== 0) {
         const b1 = blocked[cy * GRID_SIZE + nx];
         const b2 = blocked[ny * GRID_SIZE + cx];
@@ -225,7 +153,6 @@ export function buildNavGrid(obstacles: Obstacle[], worldRadius: number): NavGri
     }
   }
 
-  // Compute normalized flow vectors toward lowest neighboring distance
   for (let gy = 0; gy < GRID_SIZE; gy++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
       const idx = gy * GRID_SIZE + gx;
@@ -306,15 +233,15 @@ export function generateDynamicMap(
   const seed = hashSeed(runSeed, day * 7919 + 17);
   const rng = mulberry32(seed);
 
-  // Pick biome, never repeating previous day's biome
-  const biomePool = prevBiome ? BIOMES.filter((b) => b.id !== prevBiome) : BIOMES;
-  const biome = getBiomeById(pick(rng, biomePool).id);
+  const allBiomes = getAllBiomes();
+  const biomePool = prevBiome ? allBiomes.filter((b) => b.id !== prevBiome) : allBiomes;
+  const biome = getBiomeDef(pick(rng, biomePool.length > 0 ? biomePool : allBiomes).id);
 
-  // Generate portals around outer perimeter
+  const coreElements = getCoreElements();
   const portalCount = Math.min(6, 3 + Math.floor((day - 1) / 2));
   const baseAngle = randRange(rng, 0, Math.PI * 2);
   const portals: SpawnPortal[] = [];
-  const shuffledElements = shuffle(rng, CORE_ELEMENTS);
+  const shuffledElements = shuffle(rng, coreElements);
 
   for (let i = 0; i < portalCount; i++) {
     const angle =
@@ -334,7 +261,6 @@ export function generateDynamicMap(
     });
   }
 
-  // Generate winding roads from camp safe rim toward each portal
   const roads: Vec2[][] = [];
   for (const portal of portals) {
     const pAngle = Math.atan2(portal.y, portal.x);
@@ -354,7 +280,6 @@ export function generateDynamicMap(
     roads.push(pts);
   }
 
-  // Generate decorative organic ground patches
   const groundPatches: GroundPatch[] = [];
   for (let i = 0; i < 42; i++) {
     const angle = randRange(rng, 0, Math.PI * 2);
@@ -369,7 +294,6 @@ export function generateDynamicMap(
     });
   }
 
-  // Generate clustered obstacles with strict camp, portal, and road clearance
   const obstacles: Obstacle[] = [];
   let obsCounter = 0;
 
@@ -442,7 +366,6 @@ export function generateDynamicMap(
     }
   }
 
-  // Scatter a few solo landmark props for silhouette variety
   for (let i = 0; i < 18; i++) {
     const angle = randRange(rng, 0, Math.PI * 2);
     const dist = randRange(rng, CAMP_SAFE_RADIUS + 85, WORLD_RADIUS - 120);
@@ -464,7 +387,6 @@ export function generateDynamicMap(
     }
   }
 
-  // Build NavGrid and enforce 100% portal reachability
   let navGrid = buildNavGrid(obstacles, WORLD_RADIUS);
   let repaired = false;
   for (const portal of portals) {
@@ -482,8 +404,13 @@ export function generateDynamicMap(
     navGrid = buildNavGrid(obstacles, WORLD_RADIUS);
   }
 
-  // Helper to place interactables strictly on reachable open ground
-  const findOpenReachableSpot = (minR: number, maxR: number, pad: number, minGapFrom: Vec2[], gapDist: number): Vec2 | null => {
+  const findOpenReachableSpot = (
+    minR: number,
+    maxR: number,
+    pad: number,
+    minGapFrom: Vec2[],
+    gapDist: number
+  ): Vec2 | null => {
     for (let attempt = 0; attempt < 80; attempt++) {
       const angle = randRange(rng, 0, Math.PI * 2);
       const r = randRange(rng, minR, maxR);
@@ -506,7 +433,6 @@ export function generateDynamicMap(
       }
       if (ok) return { x, y };
     }
-    // Fallback near safe clearing rim
     const fallbackAngle = randRange(rng, 0, Math.PI * 2);
     return {
       x: Math.cos(fallbackAngle) * (CAMP_SAFE_RADIUS + 45),
@@ -514,11 +440,10 @@ export function generateDynamicMap(
     };
   };
 
-  // Place 2 Elemental Shrines in distinct quadrants
   const shrines: Shrine[] = [];
   const placedPoints: Vec2[] = [];
-  const shrineElements = shuffle(rng, CORE_ELEMENTS);
-  for (let i = 0; i < 2; i++) {
+  const shrineElements = shuffle(rng, coreElements);
+  for (let i = 0; i < Math.min(2, shrineElements.length); i++) {
     const spot = findOpenReachableSpot(390, 820, 48, placedPoints, 380);
     if (!spot) continue;
     placedPoints.push(spot);
@@ -536,10 +461,8 @@ export function generateDynamicMap(
     });
   }
 
-  // Place Day pickups: 6 timber, 2 berries, 2 burst charge crystals
   const pickups: Pickup[] = [];
   const pickupKinds: Pickup['kind'][] = [
-    'timber',
     'timber',
     'timber',
     'timber',

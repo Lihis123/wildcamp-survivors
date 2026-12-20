@@ -1,3 +1,4 @@
+import { assertValidRegistry } from './content/index';
 import {
   FIXED_DT,
   buyCampUpgrade,
@@ -13,6 +14,8 @@ import { Renderer } from './render/renderer';
 import './styles.css';
 import { DialogsController } from './ui/dialogs';
 import { HudController } from './ui/hud';
+
+assertValidRegistry();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);

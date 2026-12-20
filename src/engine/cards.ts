@@ -1,10 +1,11 @@
+import { getAllSpecies } from '../content/index';
 import {
-  COMPANION_SPECIES,
   MAX_PARTY_SIZE,
   computeCompanionStats,
   getSpeciesById,
   getStageForLevel
 } from './companions';
+import { emitGameEvent } from './events';
 import { pick, shuffle } from './rng';
 import type { CompanionInstance, DraftCard, GameState } from './types';
 
@@ -54,16 +55,17 @@ function makeCard(state: GameState, speciesId: string, cardIdx: number): DraftCa
 }
 
 export function generateMorningDraft(state: GameState, rng: () => number): DraftCard[] {
+  const allSpecies = getAllSpecies();
   const ownedIds = state.companions.map((c) => c.speciesId);
-  const unownedIds = COMPANION_SPECIES.map((s) => s.id).filter(
-    (id) => !ownedIds.includes(id)
-  );
+  const unownedIds = allSpecies
+    .map((s) => s.id)
+    .filter((id) => !ownedIds.includes(id));
 
   let chosenIds: string[] = [];
 
   if (ownedIds.length === 0) {
     // Day 1 starter draft: pick 3 distinct elements for variety
-    const shuffled = shuffle(rng, COMPANION_SPECIES);
+    const shuffled = shuffle(rng, allSpecies);
     const usedElements = new Set<string>();
     for (const s of shuffled) {
       if (chosenIds.length >= 3) break;
@@ -77,10 +79,8 @@ export function generateMorningDraft(state: GameState, rng: () => number): Draft
       if (!chosenIds.includes(s.id)) chosenIds.push(s.id);
     }
   } else if (ownedIds.length >= MAX_PARTY_SIZE) {
-    // Full squad: strictly offer upgrades/evolutions for owned companions
     chosenIds = shuffle(rng, ownedIds).slice(0, 3);
   } else {
-    // Guarantee at least 1 upgrade card, favoring companions close to evolution
     const weightedOwned: string[] = [];
     for (const comp of state.companions) {
       const weight = comp.level === 2 || comp.level === 4 ? 3 : 1;
@@ -151,6 +151,7 @@ export function applyDraftCard(
   if (existing) {
     const species = getSpeciesById(existing.speciesId);
     const prevStage = existing.stage;
+    const wasFainted = existing.fainted;
     existing.level += 1;
     const stats = computeCompanionStats(species, existing.level);
     existing.stage = stats.stage;
@@ -161,6 +162,10 @@ export function applyDraftCard(
     existing.height = stats.height;
     existing.fainted = false;
     existing.reviveTimer = 0;
+
+    if (wasFainted) {
+      emitGameEvent(state, 'onRevive', { companion: existing, method: 'upgrade' });
+    }
 
     if (stats.stage > prevStage) {
       state.stats.evolutionsTriggered += 1;
@@ -184,7 +189,8 @@ export function applyDraftCard(
         color: '#ffe066',
         scale: 1.35,
         life: 1.6,
-        maxLife: 1.6
+        maxLife: 1.6,
+        priority: 'high'
       });
     } else {
       state.floatingTexts.push({
@@ -196,7 +202,8 @@ export function applyDraftCard(
         color: '#b8f2ff',
         scale: 1.15,
         life: 1.25,
-        maxLife: 1.25
+        maxLife: 1.25,
+        priority: 'high'
       });
     }
   } else {
@@ -222,7 +229,8 @@ export function applyDraftCard(
       color: '#d9ffd0',
       scale: 1.15,
       life: 1.3,
-      maxLife: 1.3
+      maxLife: 1.3,
+      priority: 'high'
     });
   }
 
@@ -231,5 +239,6 @@ export function applyDraftCard(
   state.phase = 'DAY';
   state.phaseTimer = dayDuration;
   state.phaseDuration = dayDuration;
+  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
   return true;
 }

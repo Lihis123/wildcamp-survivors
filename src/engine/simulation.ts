@@ -1,3 +1,5 @@
+import { getCampUpgradeDef, getEnemyDef } from '../content/index';
+import { executeEffects, type AbilityRuntimeOps } from './abilities';
 import {
   applyDawnCampRecovery,
   createInitialCamp,
@@ -8,10 +10,18 @@ import {
 } from './camp';
 import { applyDraftCard, generateMorningDraft } from './cards';
 import { computeCompanionStats, getSpeciesById } from './companions';
-import { ELEMENT_INFO, getEffectivenessLabel, getElementMultiplier } from './elements';
-import { ENEMY_ARCHETYPES, createEnemyInstance, generateNightWave } from './enemies';
+import { getEffectivenessLabel, getElementMeta, getElementMultiplier } from './elements';
+import { createEnemyInstance, generateNightWave } from './enemies';
+import { emitGameEvent } from './events';
 import { generateDynamicMap, sampleFlowField } from './mapGen';
+import { collectActiveModifiers, computeStat, getStatValue } from './modifiers';
 import { hashSeed, mulberry32, randRange } from './rng';
+import {
+  applyStatus,
+  getStatusMoveSpeedMultiplier,
+  isActionPrevented,
+  tickStatuses
+} from './statuses';
 import type {
   CampUpgradeId,
   CompanionInstance,
@@ -20,6 +30,8 @@ import type {
   GameState,
   InputState,
   Pickup,
+  Projectile,
+  StatusSpec,
   Vec2
 } from './types';
 
@@ -30,7 +42,7 @@ export const DAWN_DURATION = 2.0;
 export const PICKUP_COLLECT_PADDING = 10;
 export const COMPANION_PICKUP_ANCHOR_RADIUS = 240;
 export const COMPANION_PICKUP_SELF_RADIUS = 135;
-const GRAVITY = 480;
+export const MAX_FLOATING_TEXTS = 70;
 
 export function createEmptyInput(): InputState {
   return {
@@ -94,6 +106,8 @@ export function createNewGame(seed?: number): GameState {
       timber: 15,
       essence: 10
     },
+    modifiers: [],
+    relics: [],
     burstCharge: 0,
     burstMax: 100,
     stats: {
@@ -137,21 +151,17 @@ export function buyCampUpgrade(state: GameState, id: CampUpgradeId): boolean {
     life: 0.75,
     maxLife: 0.75
   });
-  const labels: Record<CampUpgradeId, string> = {
-    palisade: 'PALISADE',
-    watchtower: 'WATCHTOWER',
-    hearth: 'HEARTH',
-    totem: 'TOTEM'
-  };
+  const label = getCampUpgradeDef(id)?.label ?? id.toUpperCase();
   addFloatingText(
     state,
-    `${labels[id]} Lv.${res.newLevel}!`,
+    `${label} Lv.${res.newLevel}!`,
     state.camp.x,
     state.camp.y,
     72,
     '#ffe066',
     1.3,
-    1.35
+    1.35,
+    { priority: 'high' }
   );
   return true;
 }
@@ -179,12 +189,19 @@ export function repairCamp(state: GameState): boolean {
     60,
     '#8ff0a4',
     1.15,
-    1.1
+    1.1,
+    { priority: 'high' }
   );
   return true;
 }
 
-function addFloatingText(
+export interface FloatingTextOptions {
+  priority?: 'low' | 'normal' | 'high';
+  sourceKey?: string;
+  amount?: number;
+}
+
+export function addFloatingText(
   state: GameState,
   text: string,
   x: number,
@@ -192,11 +209,43 @@ function addFloatingText(
   z: number,
   color: string,
   scale = 1,
-  life = 0.75
+  life = 0.75,
+  opts?: FloatingTextOptions
 ): void {
-  if (state.floatingTexts.length > 70) {
-    state.floatingTexts.shift();
+  const priority = opts?.priority ?? 'normal';
+
+  // Consolidate rapid repeated ticks (e.g. DoT ticks) on the same target
+  if (opts?.sourceKey && opts.amount !== undefined) {
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      if (ft.sourceKey === opts.sourceKey && ft.maxLife - ft.life < 0.5) {
+        ft.accumulatedAmount = (ft.accumulatedAmount ?? 0) + opts.amount;
+        ft.text = `${Math.round(ft.accumulatedAmount)}`;
+        ft.x = x;
+        ft.y = y;
+        ft.life = Math.min(ft.maxLife, ft.life + 0.25);
+        return;
+      }
+    }
   }
+
+  // Enforce cap by evicting lowest-priority oldest entry; protect 'high' alerts
+  if (state.floatingTexts.length >= MAX_FLOATING_TEXTS) {
+    const lowIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'low');
+    if (lowIdx !== -1) {
+      state.floatingTexts.splice(lowIdx, 1);
+    } else {
+      const normIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'normal');
+      if (normIdx !== -1) {
+        state.floatingTexts.splice(normIdx, 1);
+      } else if (priority !== 'high') {
+        return;
+      } else {
+        state.floatingTexts.shift();
+      }
+    }
+  }
+
   state.floatingTexts.push({
     id: `ft-${state.nextEntityId++}`,
     text,
@@ -206,7 +255,10 @@ function addFloatingText(
     color,
     scale,
     life,
-    maxLife: life
+    maxLife: life,
+    priority,
+    sourceKey: opts?.sourceKey,
+    accumulatedAmount: opts?.amount
   });
 }
 
@@ -263,19 +315,11 @@ function resolveCircleCollisions(
   }
 }
 
-function getCompanionBuffMultipliers(
-  state: GameState,
-  element: ElementType
-): { dmgMult: number; spdMult: number } {
-  let dmgMult = 1 + state.camp.upgrades.totem * 0.12;
-  let spdMult = 1 + state.camp.upgrades.totem * 0.08;
-  for (const b of state.wave.activeBuffs) {
-    if (!b.element || b.element === element) {
-      dmgMult *= b.damageMult;
-      spdMult *= b.speedMult;
-    }
-  }
-  return { dmgMult, spdMult };
+interface DamageEnemyMeta {
+  sourceId?: string;
+  sourceSpeciesId?: string;
+  isDot?: boolean;
+  dotStatusId?: string;
 }
 
 function dealDamageToEnemy(
@@ -283,7 +327,8 @@ function dealDamageToEnemy(
   enemy: EnemyInstance,
   rawDamage: number,
   attackerElement: ElementType,
-  status?: 'burn' | 'slow' | 'stun'
+  status?: StatusSpec,
+  meta?: DamageEnemyMeta
 ): void {
   if (enemy.hp <= 0) return;
   const mult = getElementMultiplier(attackerElement, enemy.element);
@@ -292,52 +337,166 @@ function dealDamageToEnemy(
   enemy.hitFlash = 0.14;
 
   const eff = getEffectivenessLabel(mult);
-  const color =
-    eff === 'super' ? '#ffe066' : eff === 'resist' ? '#b0bac9' : ELEMENT_INFO[attackerElement].light;
+  const elMeta = getElementMeta(attackerElement);
+  const color = eff === 'super' ? '#ffe066' : eff === 'resist' ? '#b0bac9' : elMeta.light;
   const text = eff === 'super' ? `${finalDmg}!` : `${finalDmg}`;
-  addFloatingText(
-    state,
-    text,
-    enemy.x + (Math.random() - 0.5) * 14,
-    enemy.y,
-    enemy.height + 14,
-    color,
-    eff === 'super' ? 1.22 : eff === 'resist' ? 0.85 : 1.0,
-    0.65
-  );
 
-  if (status === 'burn') {
-    enemy.burnTimer = Math.max(enemy.burnTimer, 3.0);
-    enemy.burnDps = Math.max(enemy.burnDps, Math.max(4, Math.round(rawDamage * 0.28)));
-  } else if (status === 'slow') {
-    enemy.slowTimer = Math.max(enemy.slowTimer, 2.4);
-  } else if (status === 'stun') {
-    const stunScale = enemy.isBoss ? 0.3 : 1.0;
-    enemy.stunTimer = Math.max(enemy.stunTimer, 0.7 * stunScale);
+  if (meta?.isDot) {
+    addFloatingText(
+      state,
+      text,
+      enemy.x + (Math.random() - 0.5) * 10,
+      enemy.y,
+      enemy.height + 14,
+      color,
+      0.86,
+      0.6,
+      {
+        priority: 'low',
+        sourceKey: `dot:${enemy.id}:${meta.dotStatusId ?? attackerElement}`,
+        amount: finalDmg
+      }
+    );
+  } else {
+    addFloatingText(
+      state,
+      text,
+      enemy.x + (Math.random() - 0.5) * 14,
+      enemy.y,
+      enemy.height + 14,
+      color,
+      eff === 'super' ? 1.22 : eff === 'resist' ? 0.85 : 1.0,
+      0.65,
+      { priority: eff === 'super' ? 'normal' : 'low' }
+    );
+  }
+
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'enemy',
+    targetId: enemy.id,
+    sourceId: meta?.sourceId,
+    sourceSpeciesId: meta?.sourceSpeciesId,
+    attackerElement,
+    rawDamage,
+    finalDamage: finalDmg,
+    multiplier: mult,
+    isDot: meta?.isDot
+  });
+
+  if (status) {
+    const potency =
+      status.potencyFlat !== undefined
+        ? status.potencyFlat
+        : status.potencyMult !== undefined
+          ? Math.max(4, Math.round(rawDamage * status.potencyMult))
+          : 0;
+    applyStatus(enemy, status.id, {
+      duration: status.duration,
+      potency,
+      sourceId: meta?.sourceId,
+      sourceSpeciesId: meta?.sourceSpeciesId
+    });
   }
 }
 
-function applyDamageToPlayer(state: GameState, rawDamage: number): void {
+const ABILITY_RUNTIME_OPS: AbilityRuntimeOps = {
+  dealDamageToEnemy: (state, enemy, rawDamage, attackerElement, status, meta) => {
+    dealDamageToEnemy(state, enemy, rawDamage, attackerElement, status, meta);
+  }
+};
+
+function applyDamageToPlayer(
+  state: GameState,
+  rawDamage: number,
+  attackerElement: ElementType = 'neutral',
+  sourceId?: string
+): void {
   if (state.player.invulnTimer > 0 || state.player.hp <= 0) return;
   const applied = Math.max(1, Math.round(rawDamage));
   state.player.hp = Math.max(0, state.player.hp - applied);
   state.player.invulnTimer = 0.55;
   state.player.hitFlash = 0.22;
   addShake(state, 6, 0.18);
-  addFloatingText(state, `-${applied}`, state.player.x, state.player.y, state.player.height + 18, '#ff7b7b', 1.15, 0.8);
+  addFloatingText(
+    state,
+    `-${applied}`,
+    state.player.x,
+    state.player.y,
+    state.player.height + 18,
+    '#ff7b7b',
+    1.15,
+    0.8,
+    { priority: 'normal' }
+  );
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'player',
+    targetId: 'player',
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: 1
+  });
 }
 
-function applyDamageToCompanion(state: GameState, comp: CompanionInstance, rawDamage: number, attackerElement: ElementType): void {
+function applyDamageToCompanion(
+  state: GameState,
+  comp: CompanionInstance,
+  rawDamage: number,
+  attackerElement: ElementType,
+  sourceId?: string
+): void {
   if (comp.fainted) return;
   const mult = getElementMultiplier(attackerElement, comp.element);
   const applied = Math.max(1, Math.round(rawDamage * mult * 0.85));
   comp.hp = Math.max(0, comp.hp - applied);
   comp.hitFlash = 0.16;
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'companion',
+    targetId: comp.id,
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: mult
+  });
   if (comp.hp <= 0) {
     comp.fainted = true;
     comp.reviveTimer = 0;
-    addFloatingText(state, 'FAINTED!', comp.x, comp.y, comp.height + 16, '#ff9c9c', 1.05, 1.1);
+    addFloatingText(
+      state,
+      'FAINTED!',
+      comp.x,
+      comp.y,
+      comp.height + 16,
+      '#ff9c9c',
+      1.05,
+      1.1,
+      { priority: 'high' }
+    );
+    emitGameEvent(state, 'onFaint', { companion: comp, attackerElement });
   }
+}
+
+function applyCampHit(
+  state: GameState,
+  rawDamage: number,
+  attackerElement: ElementType,
+  sourceId?: string
+): number {
+  const takenMult = Math.max(0, getStatValue(state, 1, 'campDamageTaken'));
+  const scaled = rawDamage * takenMult;
+  const applied = damageCamp(state.camp, scaled);
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'camp',
+    targetId: 'camp',
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: takenMult
+  });
+  return applied;
 }
 
 function executeCompanionAttack(
@@ -347,269 +506,41 @@ function executeCompanionAttack(
 ): void {
   const species = getSpeciesById(comp.speciesId);
   const stats = computeCompanionStats(species, comp.level);
-  const buffs = getCompanionBuffMultipliers(state, comp.element);
-  const dmg = stats.damage * buffs.dmgMult;
-  const stage = comp.stage;
-  const color = ELEMENT_INFO[comp.element].color;
+  const mods = collectActiveModifiers(state);
+  const ctx = {
+    element: comp.element,
+    role: comp.role,
+    speciesId: comp.speciesId,
+    tags: species.tags
+  };
+  const dmg = Math.max(1, computeStat(stats.damage, 'damage', mods, ctx));
+  const atkSpd = Math.max(0.25, computeStat(1, 'attackSpeed', mods, ctx));
+  const baseCd = computeStat(stats.cooldown, 'cooldown', mods, ctx);
 
-  comp.attackCooldown = stats.cooldown / buffs.spdMult;
+  comp.attackCooldown = Math.max(0.2, baseCd / atkSpd);
   comp.attackAnim = 0.22;
   comp.facing = Math.atan2(target.y - comp.y, target.x - comp.x);
 
-  const dx = target.x - comp.x;
-  const dy = target.y - comp.y;
-  const baseAngle = Math.atan2(dy, dx);
-
-  switch (species.attackStyle) {
-    case 'fireball': {
-      const count = stage === 3 ? 3 : stage === 2 ? 2 : 1;
-      const spread = 0.2;
-      for (let i = 0; i < count; i++) {
-        const offset = (i - (count - 1) / 2) * spread;
-        const a = baseAngle + offset;
-        state.projectiles.push({
-          id: `proj-${state.nextEntityId++}`,
-          owner: 'companion',
-          element: comp.element,
-          x: comp.x,
-          y: comp.y,
-          z: comp.z + 18,
-          vx: Math.cos(a) * 440,
-          vy: Math.sin(a) * 440,
-          vz: 0,
-          gravity: 0,
-          radius: 8 + stage * 1.5,
-          damage: count > 1 ? dmg * 0.78 : dmg,
-          pierce: stage === 3 ? 1 : 0,
-          hitIds: [],
-          life: 0.85,
-          maxLife: 0.85,
-          splashRadius: stage >= 2 ? 42 : 0,
-          statusEffect: 'burn',
-          color
-        });
-      }
-      break;
-    }
-    case 'hydro_wave': {
-      const count = stage === 3 ? 2 : 1;
-      for (let i = 0; i < count; i++) {
-        const a = baseAngle + (i - (count - 1) / 2) * 0.16;
-        state.projectiles.push({
-          id: `proj-${state.nextEntityId++}`,
-          owner: 'companion',
-          element: comp.element,
-          x: comp.x,
-          y: comp.y,
-          z: 14,
-          vx: Math.cos(a) * 390,
-          vy: Math.sin(a) * 390,
-          vz: 0,
-          gravity: 0,
-          radius: 11 + stage * 2,
-          damage: dmg,
-          pierce: 2 + stage,
-          hitIds: [],
-          life: 0.68,
-          maxLife: 0.68,
-          splashRadius: 0,
-          statusEffect: 'slow',
-          color
-        });
-      }
-      break;
-    }
-    case 'vine_bloom': {
-      // Direct whip + occasional healing bloom zone
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'slash',
-        x: target.x,
-        y: target.y,
-        z: 14,
-        targetX: comp.x,
-        targetY: comp.y,
-        color: ELEMENT_INFO.grass.light,
-        radius: 36 + stage * 8,
-        life: 0.24,
-        maxLife: 0.24
-      });
-      dealDamageToEnemy(state, target, dmg, comp.element, 'slow');
-      // Heal nearest injured ally or spawn bloom
-      state.zones.push({
-        id: `zone-${state.nextEntityId++}`,
-        kind: 'heal',
-        owner: 'companion',
-        element: 'grass',
-        x: comp.x,
-        y: comp.y,
-        radius: 62 + stage * 14,
-        tickTimer: 0.4,
-        life: 2.8,
-        maxLife: 2.8,
-        power: 3 + stage * 2
-      });
-      break;
-    }
-    case 'chain_lightning': {
-      const bounces = 2 + stage;
-      const visited = new Set<string>();
-      let currX = comp.x;
-      let currY = comp.y;
-      let currTarget: EnemyInstance | null = target;
-      let currDmg = dmg;
-      for (let b = 0; b < bounces && currTarget; b++) {
-        visited.add(currTarget.id);
-        state.effects.push({
-          id: `fx-${state.nextEntityId++}`,
-          kind: 'lightning',
-          x: currX,
-          y: currY,
-          z: 20,
-          targetX: currTarget.x,
-          targetY: currTarget.y,
-          color: ELEMENT_INFO.electric.light,
-          radius: 10,
-          life: 0.2,
-          maxLife: 0.2
-        });
-        dealDamageToEnemy(state, currTarget, currDmg, comp.element, b === 0 ? 'stun' : undefined);
-        currX = currTarget.x;
-        currY = currTarget.y;
-        currDmg *= 0.8;
-        // Find next nearest unvisited enemy
-        let next: EnemyInstance | null = null;
-        let bestD = 185;
-        for (const e of state.enemies) {
-          if (e.hp <= 0 || visited.has(e.id)) continue;
-          const d = Math.hypot(e.x - currX, e.y - currY);
-          if (d < bestD) {
-            bestD = d;
-            next = e;
-          }
-        }
-        currTarget = next;
-      }
-      break;
-    }
-    case 'quake_slam': {
-      const slamRadius = 92 + stage * 20;
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'ring',
-        x: comp.x,
-        y: comp.y,
-        z: 0,
-        color: ELEMENT_INFO.earth.light,
-        radius: slamRadius,
-        life: 0.35,
-        maxLife: 0.35
-      });
-      for (const e of state.enemies) {
-        if (e.hp <= 0) continue;
-        const d = Math.hypot(e.x - comp.x, e.y - comp.y);
-        if (d <= slamRadius + e.radius) {
-          dealDamageToEnemy(state, e, dmg, comp.element, stage >= 2 ? 'stun' : undefined);
-          if (d > 1) {
-            e.x += ((e.x - comp.x) / d) * 18;
-            e.y += ((e.y - comp.y) / d) * 18;
-          }
-        }
-      }
-      break;
-    }
-    case 'feather_burst': {
-      const flight = 0.52;
-      const dist = Math.hypot(dx, dy);
-      const speed = dist / flight;
-      state.projectiles.push({
-        id: `proj-${state.nextEntityId++}`,
-        owner: 'companion',
-        element: comp.element,
-        x: comp.x,
-        y: comp.y,
-        z: comp.z + 20,
-        vx: Math.cos(baseAngle) * speed,
-        vy: Math.sin(baseAngle) * speed,
-        vz: 0.5 * GRAVITY * flight - 20,
-        gravity: GRAVITY,
-        radius: 10 + stage * 1.5,
-        damage: dmg,
-        pierce: 0,
-        hitIds: [],
-        life: flight + 0.08,
-        maxLife: flight + 0.08,
-        splashRadius: 68 + stage * 16,
-        statusEffect: 'burn',
-        color
-      });
-      break;
-    }
-    case 'cryo_lob': {
-      const flight = 0.58;
-      const dist = Math.hypot(dx, dy);
-      const speed = dist / flight;
-      state.projectiles.push({
-        id: `proj-${state.nextEntityId++}`,
-        owner: 'companion',
-        element: comp.element,
-        x: comp.x,
-        y: comp.y,
-        z: 18,
-        vx: Math.cos(baseAngle) * speed,
-        vy: Math.sin(baseAngle) * speed,
-        vz: 0.5 * GRAVITY * flight,
-        gravity: GRAVITY,
-        radius: 10 + stage * 1.5,
-        damage: dmg,
-        pierce: 0,
-        hitIds: [],
-        life: flight + 0.08,
-        maxLife: flight + 0.08,
-        splashRadius: 62 + stage * 14,
-        statusEffect: 'slow',
-        color: ELEMENT_INFO.water.light
-      });
-      break;
-    }
-    case 'root_cleave': {
-      const cleaveRadius = 96 + stage * 18;
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'ring',
-        x: comp.x,
-        y: comp.y,
-        z: 0,
-        color: ELEMENT_INFO.grass.color,
-        radius: cleaveRadius,
-        life: 0.34,
-        maxLife: 0.34
-      });
-      for (const e of state.enemies) {
-        if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - comp.x, e.y - comp.y) <= cleaveRadius + e.radius) {
-          dealDamageToEnemy(state, e, dmg, comp.element, 'slow');
-        }
-      }
-      state.zones.push({
-        id: `zone-${state.nextEntityId++}`,
-        kind: 'thorn',
-        owner: 'companion',
-        element: 'grass',
-        x: comp.x,
-        y: comp.y,
-        radius: cleaveRadius * 0.85,
-        tickTimer: 0.35,
-        life: 2.2,
-        maxLife: 2.2,
-        power: Math.max(4, Math.round(dmg * 0.32))
-      });
-      break;
-    }
-  }
+  executeEffects(
+    state,
+    species.attack.effects,
+    {
+      casterId: comp.id,
+      speciesId: comp.speciesId,
+      element: comp.element,
+      stage: comp.stage,
+      x: comp.x,
+      y: comp.y,
+      z: comp.z,
+      baseDamage: dmg,
+      target
+    },
+    ABILITY_RUNTIME_OPS
+  );
 }
 
 export function triggerSynergyBurst(state: GameState): boolean {
+  if (state.phase !== 'NIGHT') return false;
   const active = state.companions.filter((c) => !c.fainted);
   if (state.burstCharge < state.burstMax || active.length === 0) return false;
 
@@ -623,123 +554,40 @@ export function triggerSynergyBurst(state: GameState): boolean {
     state.player.height + 34,
     '#ffe066',
     1.45,
-    1.4
+    1.4,
+    { priority: 'high' }
   );
 
+  emitGameEvent(state, 'onBurst', { day: state.day, companions: active });
+
+  const mods = collectActiveModifiers(state);
   for (const comp of active) {
     const species = getSpeciesById(comp.speciesId);
     const stats = computeCompanionStats(species, comp.level);
-    const buffs = getCompanionBuffMultipliers(state, comp.element);
-    const ultDmg = stats.damage * 2.6 * buffs.dmgMult;
-    const elColor = ELEMENT_INFO[comp.element].light;
+    const ctx = {
+      element: comp.element,
+      role: comp.role,
+      speciesId: comp.speciesId,
+      tags: species.tags
+    };
+    const dmg = Math.max(1, computeStat(stats.damage, 'damage', mods, ctx));
 
-    state.effects.push({
-      id: `fx-${state.nextEntityId++}`,
-      kind: 'burst',
-      x: comp.x,
-      y: comp.y,
-      z: comp.z,
-      color: elColor,
-      radius: 210 + comp.stage * 35,
-      life: 0.65,
-      maxLife: 0.65
-    });
-
-    if (species.element === 'fire') {
-      state.zones.push({
-        id: `zone-${state.nextEntityId++}`,
-        kind: 'burn',
-        owner: 'companion',
-        element: 'fire',
+    executeEffects(
+      state,
+      species.burst.effects,
+      {
+        casterId: comp.id,
+        speciesId: comp.speciesId,
+        element: comp.element,
+        stage: comp.stage,
         x: comp.x,
         y: comp.y,
-        radius: 175,
-        tickTimer: 0.25,
-        life: 4.0,
-        maxLife: 4.0,
-        power: Math.round(ultDmg * 0.32)
-      });
-      for (const e of state.enemies) {
-        if (Math.hypot(e.x - comp.x, e.y - comp.y) <= 230) {
-          dealDamageToEnemy(state, e, ultDmg, 'fire', 'burn');
-        }
-      }
-    } else if (species.element === 'water') {
-      state.zones.push({
-        id: `zone-${state.nextEntityId++}`,
-        kind: 'chill',
-        owner: 'companion',
-        element: 'water',
-        x: comp.x,
-        y: comp.y,
-        radius: 195,
-        tickTimer: 0.25,
-        life: 4.5,
-        maxLife: 4.5,
-        power: Math.round(ultDmg * 0.24)
-      });
-      for (const e of state.enemies) {
-        const d = Math.hypot(e.x - comp.x, e.y - comp.y);
-        if (d <= 250) {
-          dealDamageToEnemy(state, e, ultDmg * 0.9, 'water', 'slow');
-          if (d > 1) {
-            e.x += ((e.x - comp.x) / d) * 65;
-            e.y += ((e.y - comp.y) / d) * 65;
-          }
-        }
-      }
-    } else if (species.element === 'grass') {
-      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 28);
-      for (const ally of active) {
-        ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.35));
-      }
-      state.zones.push({
-        id: `zone-${state.nextEntityId++}`,
-        kind: 'thorn',
-        owner: 'companion',
-        element: 'grass',
-        x: comp.x,
-        y: comp.y,
-        radius: 185,
-        tickTimer: 0.25,
-        life: 4.5,
-        maxLife: 4.5,
-        power: Math.round(ultDmg * 0.3)
-      });
-    } else if (species.element === 'electric') {
-      const sorted = state.enemies
-        .filter((e) => e.hp > 0)
-        .sort((a, b) => Math.hypot(a.x - comp.x, a.y - comp.y) - Math.hypot(b.x - comp.x, b.y - comp.y))
-        .slice(0, 7 + comp.stage);
-      for (const e of sorted) {
-        state.effects.push({
-          id: `fx-${state.nextEntityId++}`,
-          kind: 'lightning',
-          x: comp.x,
-          y: comp.y,
-          z: 60,
-          targetX: e.x,
-          targetY: e.y,
-          color: '#fff08a',
-          radius: 16,
-          life: 0.38,
-          maxLife: 0.38
-        });
-        dealDamageToEnemy(state, e, ultDmg * 1.15, 'electric', 'stun');
-      }
-    } else if (species.element === 'earth') {
-      state.camp.shield = Math.min(state.camp.maxHp * 0.5, state.camp.shield + 28);
-      for (const e of state.enemies) {
-        const d = Math.hypot(e.x - comp.x, e.y - comp.y);
-        if (d <= 260) {
-          dealDamageToEnemy(state, e, ultDmg * 1.1, 'earth', 'stun');
-          if (d > 1) {
-            e.x += ((e.x - comp.x) / d) * 55;
-            e.y += ((e.y - comp.y) / d) * 55;
-          }
-        }
-      }
-    }
+        z: comp.z,
+        baseDamage: dmg,
+        target: null
+      },
+      ABILITY_RUNTIME_OPS
+    );
   }
   return true;
 }
@@ -826,8 +674,9 @@ function assignCompanionPickupTargets(
 function updateCompanions(state: GameState, dt: number): void {
   const activeCount = state.companions.length;
   const anchor: Vec2 = state.rallyPoint ?? { x: state.player.x, y: state.player.y };
+  const mods = collectActiveModifiers(state);
+  const reviveRate = Math.max(0.1, computeStat(1, 'reviveSpeed', mods));
 
-  // First pass: evaluate combat targets for all non-fainted companions
   const combatTargets: (EnemyInstance | null)[] = new Array(activeCount).fill(null);
   if (state.phase === 'NIGHT' && state.enemies.length > 0) {
     const engageRadius = state.rallyPoint ? 340 : 410;
@@ -854,29 +703,42 @@ function updateCompanions(state: GameState, dt: number): void {
     }
   }
 
-  // Greedy nearest-pair assignment of nearby uncollected pickups to idle companions
   const pickupTargets = assignCompanionPickupTargets(state, anchor, combatTargets);
 
   for (let i = 0; i < activeCount; i++) {
     const comp = state.companions[i];
     const species = getSpeciesById(comp.speciesId);
     const stats = computeCompanionStats(species, comp.level);
-    const buffs = getCompanionBuffMultipliers(state, comp.element);
+    const ctx = {
+      element: comp.element,
+      role: comp.role,
+      speciesId: comp.speciesId,
+      tags: species.tags
+    };
 
     if (comp.hitFlash > 0) comp.hitFlash = Math.max(0, comp.hitFlash - dt);
     if (comp.attackAnim > 0) comp.attackAnim = Math.max(0, comp.attackAnim - dt);
     if (comp.attackCooldown > 0) comp.attackCooldown = Math.max(0, comp.attackCooldown - dt);
 
     if (comp.fainted) {
-      // Trainer standing near fainted companion revives it (faster with Hearth upgrade)
       if (Math.hypot(state.player.x - comp.x, state.player.y - comp.y) < 64) {
-        const reviveRate = 1 + state.camp.upgrades.hearth * 0.25;
         comp.reviveTimer += dt * reviveRate;
         if (comp.reviveTimer >= 1.8) {
           comp.fainted = false;
           comp.reviveTimer = 0;
           comp.hp = Math.round(comp.maxHp * 0.55);
-          addFloatingText(state, 'REVIVED!', comp.x, comp.y, comp.height + 16, '#9effa8', 1.1, 1.0);
+          addFloatingText(
+            state,
+            'REVIVED!',
+            comp.x,
+            comp.y,
+            comp.height + 16,
+            '#9effa8',
+            1.1,
+            1.0,
+            { priority: 'high' }
+          );
+          emitGameEvent(state, 'onRevive', { companion: comp, method: 'trainer' });
         }
       } else {
         comp.reviveTimer = Math.max(0, comp.reviveTimer - dt * 0.4);
@@ -884,7 +746,6 @@ function updateCompanions(state: GameState, dt: number): void {
       continue;
     }
 
-    // Slot offset around anchor so companions form a readable ring
     const slotAngle = (i / Math.max(1, activeCount)) * Math.PI * 2 + 0.6;
     const slotDist = state.rallyPoint ? 44 : 58;
     const homeX = anchor.x + Math.cos(slotAngle) * slotDist;
@@ -896,7 +757,8 @@ function updateCompanions(state: GameState, dt: number): void {
     comp.targetId = target ? target.id : null;
     let moveX = 0;
     let moveY = 0;
-    const moveSpeed = stats.moveSpeed * buffs.spdMult;
+    const moveSpeed = Math.max(40, computeStat(stats.moveSpeed, 'moveSpeed', mods, ctx));
+    const effectiveRange = Math.max(40, computeStat(stats.range, 'range', mods, ctx));
 
     if (target) {
       const dx = target.x - comp.x;
@@ -904,13 +766,13 @@ function updateCompanions(state: GameState, dt: number): void {
       const dist = Math.hypot(dx, dy);
       const isRanged = species.range > 140;
 
-      if (dist <= stats.range + target.radius) {
+      if (dist <= effectiveRange + target.radius) {
         if (comp.attackCooldown <= 0) {
           executeCompanionAttack(state, comp, target);
         }
         if (isRanged && dist < 95 && dist > 1) {
-          moveX = -dx / dist * 0.75;
-          moveY = -dy / dist * 0.75;
+          moveX = (-dx / dist) * 0.75;
+          moveY = (-dy / dist) * 0.75;
         }
       } else if (dist > 1) {
         moveX = dx / dist;
@@ -942,7 +804,6 @@ function updateCompanions(state: GameState, dt: number): void {
       }
     }
 
-    // Soft separation between companions
     for (let j = 0; j < activeCount; j++) {
       if (i === j || state.companions[j].fainted) continue;
       const other = state.companions[j];
@@ -982,38 +843,40 @@ function updateCompanions(state: GameState, dt: number): void {
 
 function updateEnemies(state: GameState, dt: number): void {
   const enemies = state.enemies;
+  const campThorns = Math.max(0, getStatValue(state, 0, 'campThorns'));
+
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
     if (e.hp <= 0) continue;
 
     if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
     if (e.attackCooldown > 0) e.attackCooldown = Math.max(0, e.attackCooldown - dt);
-    if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
-    if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
 
-    if (e.burnTimer > 0) {
-      const prevSec = Math.floor(e.burnTimer * 2);
-      e.burnTimer = Math.max(0, e.burnTimer - dt);
-      const nextSec = Math.floor(e.burnTimer * 2);
-      if (nextSec !== prevSec) {
-        dealDamageToEnemy(state, e, e.burnDps * 0.5, 'fire');
-      }
-    }
+    // Tick data-driven statuses (burn, slow, stun, or custom registered statuses)
+    tickStatuses(e, dt, (status, stDef, tickDmg) => {
+      dealDamageToEnemy(state, e, tickDmg, stDef.dotElement ?? 'neutral', undefined, {
+        isDot: true,
+        dotStatusId: status.id,
+        sourceId: status.sourceId,
+        sourceSpeciesId: status.sourceSpeciesId
+      });
+    });
 
-    if (e.hp <= 0 || e.stunTimer > 0) continue;
+    if (e.hp <= 0 || isActionPrevented(e)) continue;
 
-    const slowMult = e.slowTimer > 0 ? 0.58 : 1.0;
+    const slowMult = getStatusMoveSpeedMultiplier(e);
+    const def = getEnemyDef(e.archetype);
 
-    // Select target: brute focuses camp; others engage nearby player/companions else camp
+    // Select target using EnemyDef data
     let targetKind: 'camp' | 'player' | 'companion' = 'camp';
     let targetX = state.camp.x;
     let targetY = state.camp.y;
     let targetRadius = state.camp.radius;
     let targetComp: CompanionInstance | null = null;
 
-    if (e.archetype !== 'brute') {
+    if (def.targetPriority !== 'camp_only' && def.aggroRadius > 0) {
       const dPlayer = Math.hypot(state.player.x - e.x, state.player.y - e.y);
-      let bestDist = e.archetype === 'boss' ? 320 : 240;
+      let bestDist = def.aggroRadius;
       if (dPlayer < bestDist && state.player.hp > 0) {
         bestDist = dPlayer;
         targetKind = 'player';
@@ -1039,56 +902,135 @@ function updateEnemies(state: GameState, dt: number): void {
     const dy = targetY - e.y;
     const dist = Math.hypot(dx, dy);
 
-    // Special charger telegraph & lunge
-    if (e.archetype === 'charger') {
-      e.stateTimer -= dt;
+    // Data-driven lunge attack (windup telegraph -> active lunge with contact damage & knockback)
+    let lungeHandled = false;
+    if (def.lunge) {
+      const lunge = def.lunge;
       if (e.chargeDir) {
-        e.x += e.chargeDir.x * e.speed * 2.9 * slowMult * dt;
-        e.y += e.chargeDir.y * e.speed * 2.9 * slowMult * dt;
-        e.walkPhase += dt * 16;
-        if (e.stateTimer <= 0) {
-          e.chargeDir = null;
-          e.stateTimer = 2.6;
+        lungeHandled = true;
+        if (e.chargeWindup > 0) {
+          e.chargeWindup = Math.max(0, e.chargeWindup - dt);
+          e.facing = Math.atan2(e.chargeDir.y, e.chargeDir.x);
+          e.vx = 0;
+          e.vy = 0;
+          if (e.chargeWindup === 0) {
+            e.stateTimer = lunge.duration;
+            e.chargeHitIds = [];
+          }
+        } else {
+          e.vx = e.chargeDir.x * e.speed * lunge.speedMult * slowMult;
+          e.vy = e.chargeDir.y * e.speed * lunge.speedMult * slowMult;
+          e.x += e.vx * dt;
+          e.y += e.vy * dt;
+          e.facing = Math.atan2(e.chargeDir.y, e.chargeDir.x);
+          e.walkPhase += dt * 16;
+          e.stateTimer -= dt;
+
+          const lungeDmg = Math.max(1, Math.round(e.damage * lunge.damageMult));
+
+          // Contact hit: player
+          if (
+            !e.chargeHitIds.includes('player') &&
+            state.player.hp > 0 &&
+            Math.hypot(state.player.x - e.x, state.player.y - e.y) <=
+              e.radius + state.player.radius + 4
+          ) {
+            e.chargeHitIds.push('player');
+            applyDamageToPlayer(state, lungeDmg, e.element, e.id);
+            state.player.x += e.chargeDir.x * lunge.knockback;
+            state.player.y += e.chargeDir.y * lunge.knockback;
+            resolveCircleCollisions(state, state.player, state.player.radius, false);
+          }
+
+          // Contact hit: companions
+          for (const comp of state.companions) {
+            if (comp.fainted || e.chargeHitIds.includes(comp.id)) continue;
+            if (Math.hypot(comp.x - e.x, comp.y - e.y) <= e.radius + comp.radius + 4) {
+              e.chargeHitIds.push(comp.id);
+              applyDamageToCompanion(state, comp, lungeDmg, e.element, e.id);
+              comp.x += e.chargeDir.x * lunge.knockback;
+              comp.y += e.chargeDir.y * lunge.knockback;
+              resolveCircleCollisions(state, comp, comp.radius, getSpeciesById(comp.speciesId).hoverZ > 0);
+            }
+          }
+
+          // Contact hit: camp (stops the lunge)
+          if (
+            !e.chargeHitIds.includes('camp') &&
+            Math.hypot(state.camp.x - e.x, state.camp.y - e.y) <= e.radius + state.camp.radius + 4
+          ) {
+            e.chargeHitIds.push('camp');
+            const applied = applyCampHit(state, lungeDmg, e.element, e.id);
+            addShake(state, 5, 0.18);
+            addFloatingText(
+              state,
+              applied > 0 ? `-${Math.round(applied)} CAMP` : 'SHIELD!',
+              state.camp.x,
+              state.camp.y,
+              52,
+              applied > 0 ? '#ff9966' : '#80d8ff',
+              1.1,
+              0.8,
+              { priority: 'normal' }
+            );
+            if (campThorns > 0) {
+              dealDamageToEnemy(state, e, campThorns, 'earth', undefined, { sourceId: 'camp' });
+            }
+            e.chargeDir = null;
+            e.chargeWindup = 0;
+            e.stateTimer = lunge.cooldown;
+          } else if (e.stateTimer <= 0) {
+            e.chargeDir = null;
+            e.chargeWindup = 0;
+            e.stateTimer = lunge.cooldown;
+          }
         }
-      } else if (dist > 90 && dist < 300 && e.stateTimer <= 0) {
-        e.chargeDir = { x: dx / dist, y: dy / dist };
-        e.stateTimer = 0.55;
+      } else {
+        e.stateTimer -= dt;
+        if (dist > lunge.minDist && dist < lunge.maxDist && e.stateTimer <= 0) {
+          e.chargeDir = { x: dx / dist, y: dy / dist };
+          e.chargeWindup = lunge.windup;
+          e.chargeHitIds = [];
+          lungeHandled = true;
+        }
       }
     }
 
-    if (!e.chargeDir) {
+    if (!lungeHandled) {
       if (dist <= e.attackRange + targetRadius) {
-        // Attack!
         if (e.attackCooldown <= 0) {
-          e.attackCooldown = ENEMY_ARCHETYPES[e.archetype].attackCooldown;
-          if (e.archetype === 'spitter') {
+          e.attackCooldown = def.attackCooldown;
+          if (def.attackMode === 'projectile') {
             const angle = Math.atan2(dy, dx);
+            const pSpeed = def.projectileSpeed ?? 265;
+            const pLife = def.projectileLife ?? 1.25;
             state.projectiles.push({
               id: `proj-${state.nextEntityId++}`,
               owner: 'enemy',
+              sourceId: e.id,
               element: e.element,
               x: e.x,
               y: e.y,
               z: 18,
-              vx: Math.cos(angle) * 265,
-              vy: Math.sin(angle) * 265,
+              vx: Math.cos(angle) * pSpeed,
+              vy: Math.sin(angle) * pSpeed,
               vz: 0,
               gravity: 0,
-              radius: 7,
+              radius: def.projectileRadius ?? 7,
               damage: e.damage,
               pierce: 0,
               hitIds: [],
-              life: 1.25,
-              maxLife: 1.25,
+              life: pLife,
+              maxLife: pLife,
               splashRadius: 0,
-              color: ELEMENT_INFO[e.element].color
+              color: getElementMeta(e.element).color
             });
           } else if (targetKind === 'player') {
-            applyDamageToPlayer(state, e.damage);
+            applyDamageToPlayer(state, e.damage, e.element, e.id);
           } else if (targetKind === 'companion' && targetComp) {
-            applyDamageToCompanion(state, targetComp, e.damage, e.element);
+            applyDamageToCompanion(state, targetComp, e.damage, e.element, e.id);
           } else {
-            const applied = damageCamp(state.camp, e.damage);
+            const applied = applyCampHit(state, e.damage, e.element, e.id);
             addShake(state, 4, 0.14);
             addFloatingText(
               state,
@@ -1098,16 +1040,15 @@ function updateEnemies(state: GameState, dt: number): void {
               52,
               applied > 0 ? '#ff9966' : '#80d8ff',
               1.05,
-              0.75
+              0.75,
+              { priority: 'normal' }
             );
-            // Palisade melee thorns reflect damage back to attacker
-            if (state.camp.upgrades.palisade > 0) {
-              dealDamageToEnemy(state, e, state.camp.upgrades.palisade * 6, 'earth');
+            if (campThorns > 0) {
+              dealDamageToEnemy(state, e, campThorns, 'earth', undefined, { sourceId: 'camp' });
             }
           }
         }
       } else {
-        // Move using direct vector when targeting player/comp, flow field when marching to camp
         let dirX = 0;
         let dirY = 0;
         if (targetKind === 'camp') {
@@ -1119,7 +1060,6 @@ function updateEnemies(state: GameState, dt: number): void {
           dirY = dy / dist;
         }
 
-        // Soft separation from neighboring enemies
         for (let j = 0; j < enemies.length; j++) {
           if (i === j) continue;
           const other = enemies[j];
@@ -1153,22 +1093,24 @@ function updateEnemies(state: GameState, dt: number): void {
   }
 
   // Sweep defeated enemies and grant burst charge + essence
-  const burstMult = 1 + state.camp.upgrades.totem * 0.15;
+  const burstMult = Math.max(0, getStatValue(state, 1, 'burstGain'));
+  const essenceMult = Math.max(0, getStatValue(state, 1, 'essenceGain'));
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
     if (e.hp <= 0) {
-      const def = ENEMY_ARCHETYPES[e.archetype];
+      const def = getEnemyDef(e.archetype);
       state.burstCharge = Math.min(state.burstMax, state.burstCharge + def.burstReward * burstMult);
-      state.resources.essence += def.essenceReward;
+      state.resources.essence += Math.round(def.essenceReward * essenceMult);
       state.stats.enemiesDefeated += 1;
       state.wave.killedCount += 1;
+      emitGameEvent(state, 'onKill', { enemy: e });
       state.effects.push({
         id: `fx-${state.nextEntityId++}`,
         kind: 'ring',
         x: e.x,
         y: e.y,
         z: 6,
-        color: ELEMENT_INFO[e.element].light,
+        color: getElementMeta(e.element).light,
         radius: e.radius * 2.2,
         life: 0.25,
         maxLife: 0.25
@@ -1179,7 +1121,7 @@ function updateEnemies(state: GameState, dt: number): void {
 }
 
 function updateWatchtowers(state: GameState, dt: number): void {
-  const towerLv = state.camp.upgrades.watchtower;
+  const towerLv = state.camp.upgrades.watchtower ?? 0;
   if (towerLv <= 0 || state.enemies.length === 0) return;
 
   const stats = getWatchtowerStats(towerLv);
@@ -1192,7 +1134,6 @@ function updateWatchtowers(state: GameState, dt: number): void {
     if (cd > 0) continue;
 
     const tower = towers[i];
-    // Pick enemy within range that is closest to the camp core
     let best: EnemyInstance | null = null;
     let bestCampDist = Infinity;
     for (const e of state.enemies) {
@@ -1211,6 +1152,7 @@ function updateWatchtowers(state: GameState, dt: number): void {
     state.projectiles.push({
       id: `proj-${state.nextEntityId++}`,
       owner: 'camp',
+      sourceId: tower.id,
       element: 'neutral',
       x: tower.x,
       y: tower.y,
@@ -1242,6 +1184,49 @@ function updateWatchtowers(state: GameState, dt: number): void {
   }
 }
 
+function detonateProjectileSplash(state: GameState, p: Projectile, z = 0): void {
+  state.effects.push({
+    id: `fx-${state.nextEntityId++}`,
+    kind: 'ring',
+    x: p.x,
+    y: p.y,
+    z,
+    color: p.color,
+    radius: p.splashRadius,
+    life: 0.28,
+    maxLife: 0.28
+  });
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    if (Math.hypot(e.x - p.x, e.y - p.y) <= p.splashRadius + e.radius) {
+      dealDamageToEnemy(state, e, p.damage, p.element, p.statusSpec, {
+        sourceId: p.sourceId,
+        sourceSpeciesId: p.sourceSpeciesId
+      });
+    }
+  }
+  if (p.onLandZone) {
+    const lz = p.onLandZone;
+    state.zones.push({
+      id: `zone-${state.nextEntityId++}`,
+      kind: lz.kind,
+      owner: 'companion',
+      sourceId: p.sourceId,
+      sourceSpeciesId: p.sourceSpeciesId,
+      element: lz.element,
+      x: p.x,
+      y: p.y,
+      radius: lz.radius,
+      tickTimer: lz.initialTick,
+      tickInterval: lz.tickInterval,
+      life: lz.duration,
+      maxLife: lz.duration,
+      power: lz.power,
+      statusId: lz.statusId
+    });
+  }
+}
+
 function updateProjectiles(state: GameState, dt: number): void {
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
@@ -1253,48 +1238,15 @@ function updateProjectiles(state: GameState, dt: number): void {
       p.vz -= p.gravity * dt;
     }
 
-    // Arcing projectile hits ground
     const landed = p.gravity > 0 && p.z <= 0;
     if (landed || p.life <= 0) {
       if (p.splashRadius > 0 && (p.owner === 'companion' || p.owner === 'camp')) {
-        state.effects.push({
-          id: `fx-${state.nextEntityId++}`,
-          kind: 'ring',
-          x: p.x,
-          y: p.y,
-          z: 0,
-          color: p.color,
-          radius: p.splashRadius,
-          life: 0.3,
-          maxLife: 0.3
-        });
-        for (const e of state.enemies) {
-          if (e.hp <= 0) continue;
-          if (Math.hypot(e.x - p.x, e.y - p.y) <= p.splashRadius + e.radius) {
-            dealDamageToEnemy(state, e, p.damage, p.element, p.statusEffect);
-          }
-        }
-        if (p.statusEffect === 'slow') {
-          state.zones.push({
-            id: `zone-${state.nextEntityId++}`,
-            kind: 'chill',
-            owner: 'companion',
-            element: 'water',
-            x: p.x,
-            y: p.y,
-            radius: p.splashRadius * 0.9,
-            tickTimer: 0.35,
-            life: 2.6,
-            maxLife: 2.6,
-            power: Math.max(3, Math.round(p.damage * 0.2))
-          });
-        }
+        detonateProjectileSplash(state, p, 0);
       }
       state.projectiles.splice(i, 1);
       continue;
     }
 
-    // Solid obstacle check (projectiles fly over ponds)
     let hitWall = false;
     for (const obs of state.map.obstacles) {
       if (obs.kind === 'pond') continue;
@@ -1310,33 +1262,23 @@ function updateProjectiles(state: GameState, dt: number): void {
     }
 
     if (p.owner === 'companion' || p.owner === 'camp') {
+      // Arcing lob projectiles fly overhead until near landing height
+      if (p.gravity > 0 && p.z > 24) continue;
+
       let consumed = false;
       for (const e of state.enemies) {
         if (e.hp <= 0 || p.hitIds.includes(e.id)) continue;
         if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius) {
           p.hitIds.push(e.id);
           if (p.splashRadius > 0) {
-            state.effects.push({
-              id: `fx-${state.nextEntityId++}`,
-              kind: 'ring',
-              x: p.x,
-              y: p.y,
-              z: 4,
-              color: p.color,
-              radius: p.splashRadius,
-              life: 0.26,
-              maxLife: 0.26
-            });
-            for (const other of state.enemies) {
-              if (other.hp <= 0) continue;
-              if (Math.hypot(other.x - p.x, other.y - p.y) <= p.splashRadius + other.radius) {
-                dealDamageToEnemy(state, other, p.damage, p.element, p.statusEffect);
-              }
-            }
+            detonateProjectileSplash(state, p, 4);
             consumed = true;
             break;
           } else {
-            dealDamageToEnemy(state, e, p.damage, p.element, p.statusEffect);
+            dealDamageToEnemy(state, e, p.damage, p.element, p.statusSpec, {
+              sourceId: p.sourceId,
+              sourceSpeciesId: p.sourceSpeciesId
+            });
             if (p.pierce > 0) {
               p.pierce -= 1;
             } else {
@@ -1348,9 +1290,8 @@ function updateProjectiles(state: GameState, dt: number): void {
       }
       if (consumed) state.projectiles.splice(i, 1);
     } else {
-      // Enemy projectile hits player, companion, or camp
       if (Math.hypot(p.x - state.player.x, p.y - state.player.y) <= state.player.radius + p.radius) {
-        applyDamageToPlayer(state, p.damage);
+        applyDamageToPlayer(state, p.damage, p.element, p.sourceId);
         state.projectiles.splice(i, 1);
         continue;
       }
@@ -1358,7 +1299,7 @@ function updateProjectiles(state: GameState, dt: number): void {
       for (const comp of state.companions) {
         if (comp.fainted) continue;
         if (Math.hypot(p.x - comp.x, p.y - comp.y) <= comp.radius + p.radius) {
-          applyDamageToCompanion(state, comp, p.damage, p.element);
+          applyDamageToCompanion(state, comp, p.damage, p.element, p.sourceId);
           hitAlly = true;
           break;
         }
@@ -1368,8 +1309,18 @@ function updateProjectiles(state: GameState, dt: number): void {
         continue;
       }
       if (Math.hypot(p.x - state.camp.x, p.y - state.camp.y) <= state.camp.radius + p.radius) {
-        damageCamp(state.camp, p.damage);
-        addFloatingText(state, `-${Math.round(p.damage)} CAMP`, state.camp.x, state.camp.y, 50, '#ff9966', 0.95, 0.7);
+        applyCampHit(state, p.damage, p.element, p.sourceId);
+        addFloatingText(
+          state,
+          `-${Math.round(p.damage)} CAMP`,
+          state.camp.x,
+          state.camp.y,
+          50,
+          '#ff9966',
+          0.95,
+          0.7,
+          { priority: 'normal' }
+        );
         state.projectiles.splice(i, 1);
       }
     }
@@ -1386,7 +1337,7 @@ function updateZones(state: GameState, dt: number): void {
     }
     z.tickTimer -= dt;
     if (z.tickTimer > 0) continue;
-    z.tickTimer = 0.5;
+    z.tickTimer = z.tickInterval > 0 ? z.tickInterval : 0.5;
 
     if (z.kind === 'heal') {
       if (Math.hypot(state.player.x - z.x, state.player.y - z.y) <= z.radius + state.player.radius) {
@@ -1399,24 +1350,35 @@ function updateZones(state: GameState, dt: number): void {
         }
       }
     } else if (z.owner === 'companion') {
-      const status = z.kind === 'burn' ? 'burn' : z.kind === 'chill' || z.kind === 'thorn' ? 'slow' : 'stun';
+      const statusSpec: StatusSpec | undefined = z.statusId
+        ? { id: z.statusId, potencyMult: 0.28 }
+        : undefined;
       for (const e of state.enemies) {
         if (e.hp <= 0) continue;
         if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
-          dealDamageToEnemy(state, e, z.power, z.element, status);
+          dealDamageToEnemy(state, e, z.power, z.element, statusSpec, {
+            sourceId: z.sourceId,
+            sourceSpeciesId: z.sourceSpeciesId
+          });
         }
       }
     }
   }
 }
 
-function collectPickup(state: GameState, p: Pickup): void {
+function collectPickup(
+  state: GameState,
+  p: Pickup,
+  collector: 'player' | 'companion',
+  companionId?: string
+): void {
   p.collected = true;
   let ringColor = '#fff08a';
   if (p.kind === 'timber') {
-    state.resources.timber += 15;
+    const gain = Math.round(15 * Math.max(0, getStatValue(state, 1, 'timberGain')));
+    state.resources.timber += gain;
     ringColor = '#f2c17d';
-    addFloatingText(state, '+15 TIMBER', p.x, p.y, 36, ringColor, 1.1, 1.05);
+    addFloatingText(state, `+${gain} TIMBER`, p.x, p.y, 36, ringColor, 1.1, 1.05);
   } else if (p.kind === 'berry') {
     state.player.hp = Math.min(state.player.maxHp, state.player.hp + 25);
     for (const c of state.companions) {
@@ -1426,10 +1388,11 @@ function collectPickup(state: GameState, p: Pickup): void {
     ringColor = '#8ff0a4';
     addFloatingText(state, '+25 HP', p.x, p.y, 36, ringColor, 1.1, 1.0);
   } else if (p.kind === 'charge') {
+    const essGain = Math.round(10 * Math.max(0, getStatValue(state, 1, 'essenceGain')));
     state.burstCharge = Math.min(state.burstMax, state.burstCharge + 25);
-    state.resources.essence += 10;
+    state.resources.essence += essGain;
     ringColor = '#fff08a';
-    addFloatingText(state, '+25% BURST · +10 ESS', p.x, p.y, 36, ringColor, 1.08, 1.1);
+    addFloatingText(state, `+25% BURST · +${essGain} ESS`, p.x, p.y, 36, ringColor, 1.08, 1.1);
   }
   state.effects.push({
     id: `fx-${state.nextEntityId++}`,
@@ -1442,6 +1405,7 @@ function collectPickup(state: GameState, p: Pickup): void {
     life: 0.28,
     maxLife: 0.28
   });
+  emitGameEvent(state, 'onPickup', { pickup: p, collector, companionId });
 }
 
 function updatePickups(state: GameState, dt: number): void {
@@ -1452,7 +1416,7 @@ function updatePickups(state: GameState, dt: number): void {
       Math.hypot(state.player.x - p.x, state.player.y - p.y) <=
       state.player.radius + p.radius + PICKUP_COLLECT_PADDING
     ) {
-      collectPickup(state, p);
+      collectPickup(state, p, 'player');
       continue;
     }
     for (const comp of state.companions) {
@@ -1461,7 +1425,7 @@ function updatePickups(state: GameState, dt: number): void {
         Math.hypot(comp.x - p.x, comp.y - p.y) <=
         comp.radius + p.radius + PICKUP_COLLECT_PADDING
       ) {
-        collectPickup(state, p);
+        collectPickup(state, p, 'companion', comp.id);
         break;
       }
     }
@@ -1469,24 +1433,23 @@ function updatePickups(state: GameState, dt: number): void {
 }
 
 function updateDayInteractables(state: GameState, dt: number): void {
-  // Campfire healing aura during Day (scales with Hearth upgrade)
-  const hearthLv = state.camp.upgrades.hearth;
+  const hearthLv = state.camp.upgrades.hearth ?? 0;
   const auraRadius = 165 + hearthLv * 22;
   const distCamp = Math.hypot(state.player.x, state.player.y);
   if (distCamp <= auraRadius) {
-    const healRate = 8 + hearthLv * 3.5;
+    const healRate = getStatValue(state, 8, 'dayHealRate');
     state.player.hp = Math.min(state.player.maxHp, state.player.hp + healRate * dt);
     for (const c of state.companions) {
       if (c.fainted) {
         c.fainted = false;
         c.hp = Math.round(c.maxHp * 0.6);
+        emitGameEvent(state, 'onRevive', { companion: c, method: 'camp_aura' });
       } else {
         c.hp = Math.min(c.maxHp, c.hp + healRate * 1.4 * dt);
       }
     }
   }
 
-  // Elemental Shrines
   for (const shrine of state.map.shrines) {
     if (shrine.captured) continue;
     const inside =
@@ -1496,12 +1459,18 @@ function updateDayInteractables(state: GameState, dt: number): void {
       if (shrine.progress >= 1) {
         shrine.captured = true;
         state.resources.essence += 20;
-        const elName = ELEMENT_INFO[shrine.element].name;
+        const elMeta = getElementMeta(shrine.element);
+        const label = `${elMeta.name} Shrine`;
         state.wave.activeBuffs.push({
           element: shrine.element,
           damageMult: 1.25,
           speedMult: 1.1,
-          label: `${elName} Shrine`
+          label,
+          modifiers: [
+            { source: label, stat: 'damage', mult: 1.25, filter: { element: shrine.element } },
+            { source: label, stat: 'attackSpeed', mult: 1.1, filter: { element: shrine.element } },
+            { source: label, stat: 'moveSpeed', mult: 1.1, filter: { element: shrine.element } }
+          ]
         });
         state.effects.push({
           id: `fx-${state.nextEntityId++}`,
@@ -1509,20 +1478,21 @@ function updateDayInteractables(state: GameState, dt: number): void {
           x: shrine.x,
           y: shrine.y,
           z: 0,
-          color: ELEMENT_INFO[shrine.element].light,
+          color: elMeta.light,
           radius: 120,
           life: 0.55,
           maxLife: 0.55
         });
         addFloatingText(
           state,
-          `${elName} Shrine! +20 ESS`,
+          `${elMeta.name} Shrine! +20 ESS`,
           shrine.x,
           shrine.y,
           60,
-          ELEMENT_INFO[shrine.element].light,
+          elMeta.light,
           1.25,
-          1.45
+          1.45,
+          { priority: 'high' }
         );
       }
     } else if (shrine.progress > 0) {
@@ -1535,7 +1505,7 @@ function enterDusk(state: GameState): void {
   state.phase = 'DUSK';
   state.phaseTimer = DUSK_DURATION;
   state.phaseDuration = DUSK_DURATION;
-  if (state.camp.upgrades.palisade > 0) {
+  if ((state.camp.upgrades.palisade ?? 0) > 0) {
     state.camp.shield = Math.max(state.camp.shield, state.camp.upgrades.palisade * 35);
   }
   for (const p of state.map.portals) {
@@ -1549,6 +1519,11 @@ function enterNight(state: GameState): void {
   state.phase = 'NIGHT';
   state.phaseTimer = 0;
   state.phaseDuration = 0;
+  emitGameEvent(state, 'onWaveStart', {
+    day: state.day,
+    waveNumber: state.wave.waveNumber,
+    totalEnemies: state.wave.totalEnemies
+  });
 }
 
 function enterDawn(state: GameState): void {
@@ -1567,9 +1542,13 @@ function enterDawn(state: GameState): void {
 
   state.player.hp = Math.min(state.player.maxHp, state.player.hp + Math.round(state.player.maxHp * 0.25));
   for (const c of state.companions) {
+    const wasFainted = c.fainted;
     c.fainted = false;
     c.reviveTimer = 0;
     c.hp = c.maxHp;
+    if (wasFainted) {
+      emitGameEvent(state, 'onRevive', { companion: c, method: 'dawn' });
+    }
   }
   addFloatingText(
     state,
@@ -1579,7 +1558,8 @@ function enterDawn(state: GameState): void {
     70,
     '#ffe066',
     1.32,
-    1.8
+    1.8,
+    { priority: 'high' }
   );
 }
 
@@ -1589,7 +1569,6 @@ function beginNextMorning(state: GameState): void {
   state.map = generateDynamicMap(state.runSeed, state.day, state.map.biome);
   state.wave.activeBuffs = [];
 
-  // Return trainer and companions safely inside the persistent Main Camp
   state.player.x = 0;
   state.player.y = 95;
   state.player.vx = 0;
@@ -1621,7 +1600,6 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
     if (state.shakeTimer === 0) state.shakeIntensity = 0;
   }
 
-  // Decay visual FX and floating texts in all non-paused frames
   for (let i = state.effects.length - 1; i >= 0; i--) {
     state.effects[i].life -= dt;
     if (state.effects[i].life <= 0) state.effects.splice(i, 1);
@@ -1641,11 +1619,9 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
     return;
   }
 
-  // Player timers
   if (state.player.invulnTimer > 0) state.player.invulnTimer = Math.max(0, state.player.invulnTimer - dt);
   if (state.player.hitFlash > 0) state.player.hitFlash = Math.max(0, state.player.hitFlash - dt);
 
-  // Player movement
   const mMag = Math.hypot(input.moveX, input.moveY);
   if (mMag > 0.01) {
     const scale = mMag > 1 ? 1 / mMag : 1;
@@ -1663,7 +1639,6 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
   }
   resolveCircleCollisions(state, state.player, state.player.radius, false);
 
-  // Trainer commands
   if (input.rallyWorldPos) {
     const rp = { x: input.rallyWorldPos.x, y: input.rallyWorldPos.y };
     const maxR = state.map.worldRadius - 42;
@@ -1707,11 +1682,12 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
 
   if (input.startNightPressed && state.phase === 'DAY') {
     state.burstCharge = Math.min(state.burstMax, state.burstCharge + 15);
-    addFloatingText(state, '+15% BURST', state.player.x, state.player.y, 60, '#fff08a', 1.1, 1.0);
+    addFloatingText(state, '+15% BURST', state.player.x, state.player.y, 60, '#fff08a', 1.1, 1.0, {
+      priority: 'normal'
+    });
     enterDusk(state);
   }
 
-  // Phase updates
   if (state.phase === 'DAY') {
     updateDayInteractables(state, dt);
     updateCompanions(state, dt);
@@ -1728,7 +1704,6 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
       enterNight(state);
     }
   } else if (state.phase === 'NIGHT') {
-    // Spawn enemies from queue
     if (state.wave.spawnQueue.length > 0) {
       state.wave.spawnTimer += dt;
       while (
@@ -1756,11 +1731,10 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
       }
     }
 
-    // Hearth Night sanctuary heal aura
-    const hearthLv = state.camp.upgrades.hearth;
-    if (hearthLv > 0) {
-      const auraR = 165 + hearthLv * 22;
-      const heal = 2.5 * hearthLv * dt;
+    const nightHeal = getStatValue(state, 0, 'nightHealRate');
+    if (nightHeal > 0) {
+      const auraR = 165 + (state.camp.upgrades.hearth ?? 0) * 22;
+      const heal = nightHeal * dt;
       if (Math.hypot(state.player.x, state.player.y) <= auraR && state.player.hp > 0) {
         state.player.hp = Math.min(state.player.maxHp, state.player.hp + heal);
       }
@@ -1778,7 +1752,6 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
     updateProjectiles(state, dt);
     updateZones(state, dt);
 
-    // Check lose conditions
     if (state.player.hp <= 0) {
       state.phase = 'GAME_OVER';
       state.gameOverReason = 'player';
@@ -1790,7 +1763,6 @@ export function stepSimulation(state: GameState, input: InputState, dt: number):
       return;
     }
 
-    // Check victory condition for this night
     if (state.wave.spawnQueue.length === 0 && state.enemies.length === 0) {
       enterDawn(state);
     }

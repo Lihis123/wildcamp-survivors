@@ -9,7 +9,14 @@ export interface Vec3 {
   z: number;
 }
 
-export type ElementType = 'fire' | 'water' | 'grass' | 'electric' | 'earth' | 'neutral';
+export type ElementType =
+  | 'fire'
+  | 'water'
+  | 'grass'
+  | 'electric'
+  | 'earth'
+  | 'neutral'
+  | (string & {});
 
 export type GamePhase =
   | 'TITLE'
@@ -22,13 +29,20 @@ export type GamePhase =
 
 export type CompanionRole = 'striker' | 'ranged' | 'tank' | 'support' | 'aoe';
 
-export type BiomeId = 'woodland' | 'ashen' | 'fen' | 'highlands' | 'ruins';
+export type BiomeId = 'woodland' | 'ashen' | 'fen' | 'highlands' | 'ruins' | (string & {});
 
 export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'ruin_wall';
 
 export type PickupKind = 'timber' | 'berry' | 'charge';
 
-export type EnemyArchetype = 'swarmer' | 'skirmisher' | 'spitter' | 'charger' | 'brute' | 'boss';
+export type EnemyArchetype =
+  | 'swarmer'
+  | 'skirmisher'
+  | 'spitter'
+  | 'charger'
+  | 'brute'
+  | 'boss'
+  | (string & {});
 
 export type AttackStyle =
   | 'fireball'
@@ -40,13 +54,276 @@ export type AttackStyle =
   | 'cryo_lob'
   | 'root_cleave';
 
-export type CampUpgradeId = 'palisade' | 'watchtower' | 'hearth' | 'totem';
+export type CampUpgradeId = 'palisade' | 'watchtower' | 'hearth' | 'totem' | (string & {});
+
+export type StatusId = 'burn' | 'slow' | 'stun' | (string & {});
+
+export type RelicId = string;
+
+export type StatusStackRule =
+  | 'refresh'
+  | 'max_potency_refresh'
+  | 'stack_intensity'
+  | 'ignore_if_active';
+
+export interface StatusInstance {
+  id: StatusId;
+  remaining: number;
+  duration: number;
+  potency: number;
+  stacks: number;
+  tickTimer: number;
+  sourceId?: string;
+  sourceSpeciesId?: string;
+}
+
+export interface StatusSpec {
+  id: StatusId;
+  duration?: number;
+  potencyMult?: number;
+  potencyFlat?: number;
+  minStage?: 1 | 2 | 3;
+}
+
+export type StatId =
+  | 'damage'
+  | 'cooldown'
+  | 'attackSpeed'
+  | 'range'
+  | 'moveSpeed'
+  | 'maxHp'
+  | 'burstGain'
+  | 'campDamageTaken'
+  | 'campThorns'
+  | 'reviveSpeed'
+  | 'dayHealRate'
+  | 'nightHealRate'
+  | 'dawnCampRecoveryPct'
+  | 'campfireLightRadius'
+  | 'essenceGain'
+  | 'timberGain'
+  | (string & {});
+
+export interface ModifierFilter {
+  element?: ElementType;
+  role?: CompanionRole;
+  speciesId?: string;
+  tag?: string;
+}
+
+export interface Modifier {
+  id?: string;
+  source: string;
+  stat: StatId;
+  add?: number;
+  mult?: number;
+  filter?: ModifierFilter;
+}
+
+export interface ModifierContext {
+  element?: ElementType;
+  role?: CompanionRole;
+  speciesId?: string;
+  tags?: readonly string[];
+}
+
+export type StageValue = number | readonly [number, number, number];
+
+export interface ZoneSpawnSpec {
+  kind: GroundZone['kind'];
+  radius: StageValue;
+  duration: StageValue;
+  tickInterval?: number;
+  initialTick?: number;
+  powerFlat?: StageValue;
+  powerMult?: StageValue;
+  powerMin?: number;
+  status?: StatusSpec;
+  uniquePerSource?: boolean;
+  elementOverride?: ElementType;
+}
+
+export type AbilityEffect =
+  | {
+      type: 'projectile';
+      count?: StageValue;
+      spread?: number;
+      speed: number;
+      radius: StageValue;
+      damageMult?: StageValue;
+      pierce?: StageValue;
+      life: number;
+      splashRadius?: StageValue;
+      status?: StatusSpec;
+      spawnZ?: number;
+      colorOverride?: string;
+      onLandZone?: Omit<ZoneSpawnSpec, 'radius'> & { radiusMult: number };
+    }
+  | {
+      type: 'lob';
+      count?: StageValue;
+      spread?: number;
+      flightTime: number;
+      spawnZ?: number;
+      vzAdjust?: number;
+      radius: StageValue;
+      damageMult?: StageValue;
+      splashRadius: StageValue;
+      status?: StatusSpec;
+      colorOverride?: string;
+      onLandZone?: Omit<ZoneSpawnSpec, 'radius'> & { radiusMult: number };
+    }
+  | {
+      type: 'strike';
+      damageMult?: StageValue;
+      status?: StatusSpec;
+      vfxKind?: 'slash' | 'ring';
+      vfxRadius?: StageValue;
+      vfxLife?: number;
+      vfxColor?: string;
+    }
+  | {
+      type: 'chain';
+      mode?: 'hop' | 'fan_nearest';
+      bounces: StageValue;
+      jumpRadius?: number;
+      damageMult?: StageValue;
+      falloff?: number;
+      firstTargetStatus?: StatusSpec;
+      allTargetsStatus?: StatusSpec;
+      startZ?: number;
+      vfxLife?: number;
+      vfxColor?: string;
+      vfxRadius?: number;
+    }
+  | {
+      type: 'nova';
+      origin?: 'caster' | 'target';
+      radius: StageValue;
+      damageMult?: StageValue;
+      knockback?: StageValue;
+      status?: StatusSpec;
+      vfxKind?: 'ring' | 'burst';
+      vfxLife?: number;
+      vfxRadius?: StageValue;
+      vfxColor?: string;
+    }
+  | {
+      type: 'zone';
+      origin?: 'caster' | 'target';
+      zone: ZoneSpawnSpec;
+    }
+  | {
+      type: 'heal';
+      playerFlat?: StageValue;
+      playerPct?: StageValue;
+      allyFlat?: StageValue;
+      allyPct?: StageValue;
+    }
+  | {
+      type: 'shield';
+      campFlat: StageValue;
+      maxPctOfCampMaxHp?: number;
+    }
+  | {
+      type: 'knockback';
+      origin?: 'caster' | 'target';
+      radius: StageValue;
+      force: StageValue;
+    }
+  | {
+      type: 'applyStatus';
+      origin?: 'caster' | 'target';
+      radius?: StageValue;
+      status: StatusSpec;
+    }
+  | {
+      type: 'summon';
+      kind: 'turret_zone' | 'enemy';
+      id?: string;
+      radius?: StageValue;
+      duration?: StageValue;
+      powerMult?: StageValue;
+      count?: StageValue;
+    };
+
+export interface AbilitySpec {
+  effects: readonly AbilityEffect[];
+}
+
+export interface BiomePalette {
+  base: string;
+  outer: string;
+  road: string;
+  patchLight: string;
+  patchDark: string;
+  treeTop: string;
+  treeMid: string;
+  treeDark: string;
+  rockTop: string;
+  rockSide: string;
+  pond: string;
+  pondRim: string;
+}
+
+export interface GameEventMap {
+  onHit: {
+    targetKind: 'enemy' | 'player' | 'companion' | 'camp';
+    targetId: string;
+    sourceId?: string;
+    sourceSpeciesId?: string;
+    attackerElement: ElementType;
+    rawDamage: number;
+    finalDamage: number;
+    multiplier: number;
+    isDot?: boolean;
+  };
+  onKill: {
+    enemy: EnemyInstance;
+    killerElement?: ElementType;
+    sourceId?: string;
+    sourceSpeciesId?: string;
+  };
+  onFaint: {
+    companion: CompanionInstance;
+    attackerElement: ElementType;
+  };
+  onRevive: {
+    companion: CompanionInstance;
+    method: 'trainer' | 'camp_aura' | 'dawn' | 'upgrade';
+  };
+  onWaveStart: {
+    day: number;
+    waveNumber: number;
+    totalEnemies: number;
+  };
+  onDayStart: {
+    day: number;
+    biome: BiomeId;
+  };
+  onPickup: {
+    pickup: Pickup;
+    collector: 'player' | 'companion';
+    companionId?: string;
+  };
+  onBurst: {
+    day: number;
+    companions: readonly CompanionInstance[];
+  };
+}
+
+export type GameEventName = keyof GameEventMap;
+export type GameEventHandler<K extends GameEventName> = (
+  state: GameState,
+  payload: GameEventMap[K]
+) => void;
 
 export interface CampUpgrades {
   palisade: number;
   watchtower: number;
   hearth: number;
   totem: number;
+  [id: string]: number;
 }
 
 export interface ResourceStock {
@@ -151,18 +428,30 @@ export interface EnemyInstance {
   facing: number;
   walkPhase: number;
   hitFlash: number;
-  burnTimer: number;
-  burnDps: number;
-  slowTimer: number;
-  stunTimer: number;
+  statuses: StatusInstance[];
   stateTimer: number;
   chargeDir: Vec2 | null;
+  chargeWindup: number;
+  chargeHitIds: string[];
   isBoss: boolean;
+}
+
+export interface ProjectileLandZone {
+  kind: GroundZone['kind'];
+  radius: number;
+  tickInterval: number;
+  initialTick: number;
+  duration: number;
+  power: number;
+  statusId?: StatusId;
+  element: ElementType;
 }
 
 export interface Projectile {
   id: string;
   owner: 'companion' | 'camp' | 'enemy';
+  sourceId?: string;
+  sourceSpeciesId?: string;
   element: ElementType;
   x: number;
   y: number;
@@ -178,7 +467,8 @@ export interface Projectile {
   life: number;
   maxLife: number;
   splashRadius: number;
-  statusEffect?: 'burn' | 'slow' | 'stun';
+  statusSpec?: StatusSpec;
+  onLandZone?: ProjectileLandZone;
   color: string;
 }
 
@@ -186,14 +476,18 @@ export interface GroundZone {
   id: string;
   kind: 'burn' | 'chill' | 'heal' | 'thorn' | 'shock';
   owner: 'companion' | 'enemy';
+  sourceId?: string;
+  sourceSpeciesId?: string;
   element: ElementType;
   x: number;
   y: number;
   radius: number;
   tickTimer: number;
+  tickInterval: number;
   life: number;
   maxLife: number;
   power: number;
+  statusId?: StatusId;
 }
 
 export interface VisualEffect {
@@ -220,6 +514,9 @@ export interface FloatingText {
   scale: number;
   life: number;
   maxLife: number;
+  priority?: 'low' | 'normal' | 'high';
+  sourceKey?: string;
+  accumulatedAmount?: number;
 }
 
 export interface Shrine {
@@ -325,6 +622,7 @@ export interface WaveBuff {
   damageMult: number;
   speedMult: number;
   label: string;
+  modifiers?: Modifier[];
 }
 
 export interface WaveState {
@@ -373,6 +671,8 @@ export interface GameState {
   draftCards: DraftCard[];
   rallyPoint: Vec2 | null;
   resources: ResourceStock;
+  modifiers: Modifier[];
+  relics: RelicId[];
   burstCharge: number;
   burstMax: number;
   stats: RunStats;

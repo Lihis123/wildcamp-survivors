@@ -1,0 +1,1004 @@
+import {
+  defineBiome,
+  defineBoss,
+  defineCampUpgrade,
+  defineElement,
+  defineEnemy,
+  defineRelic,
+  defineSpecies,
+  defineStatus
+} from './registry';
+import type { AbilitySpec } from '../engine/types';
+
+export const DEFAULT_MAX_CAMP_UPGRADE_LEVEL = 5;
+
+function watchtowerCount(level: number): number {
+  if (level >= 5) return 3;
+  if (level >= 3) return 2;
+  if (level >= 1) return 1;
+  return 0;
+}
+
+function watchtowerPreviewStats(level: number) {
+  const lv = Math.max(0, Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, level));
+  return {
+    count: watchtowerCount(lv),
+    damage: 16 + lv * 7,
+    splashRadius: lv >= 4 ? 42 : 0
+  };
+}
+
+const FIRE_BURST: AbilitySpec = {
+  effects: [
+    {
+      type: 'nova',
+      origin: 'caster',
+      radius: 230,
+      damageMult: 2.6,
+      status: { id: 'burn', potencyMult: 0.28 },
+      vfxKind: 'burst',
+      vfxRadius: [245, 280, 315],
+      vfxLife: 0.65
+    },
+    {
+      type: 'zone',
+      origin: 'caster',
+      zone: {
+        kind: 'burn',
+        radius: 175,
+        duration: 4.0,
+        initialTick: 0.25,
+        tickInterval: 0.5,
+        powerMult: 2.6 * 0.32,
+        status: { id: 'burn', potencyMult: 0.28 }
+      }
+    }
+  ]
+};
+
+const WATER_BURST: AbilitySpec = {
+  effects: [
+    {
+      type: 'nova',
+      origin: 'caster',
+      radius: 250,
+      damageMult: 2.6 * 0.9,
+      knockback: 65,
+      status: { id: 'slow' },
+      vfxKind: 'burst',
+      vfxRadius: [245, 280, 315],
+      vfxLife: 0.65
+    },
+    {
+      type: 'zone',
+      origin: 'caster',
+      zone: {
+        kind: 'chill',
+        radius: 195,
+        duration: 4.5,
+        initialTick: 0.25,
+        tickInterval: 0.5,
+        powerMult: 2.6 * 0.24,
+        status: { id: 'slow' }
+      }
+    }
+  ]
+};
+
+const GRASS_BURST: AbilitySpec = {
+  effects: [
+    {
+      type: 'heal',
+      playerFlat: 28,
+      allyPct: 0.35
+    },
+    {
+      type: 'nova',
+      origin: 'caster',
+      radius: 0,
+      damageMult: 0,
+      vfxKind: 'burst',
+      vfxRadius: [245, 280, 315],
+      vfxLife: 0.65
+    },
+    {
+      type: 'zone',
+      origin: 'caster',
+      zone: {
+        kind: 'thorn',
+        radius: 185,
+        duration: 4.5,
+        initialTick: 0.25,
+        tickInterval: 0.5,
+        powerMult: 2.6 * 0.3,
+        status: { id: 'slow' }
+      }
+    }
+  ]
+};
+
+const ELECTRIC_BURST: AbilitySpec = {
+  effects: [
+    {
+      type: 'nova',
+      origin: 'caster',
+      radius: 0,
+      damageMult: 0,
+      vfxKind: 'burst',
+      vfxRadius: [245, 280, 315],
+      vfxLife: 0.65
+    },
+    {
+      type: 'chain',
+      mode: 'fan_nearest',
+      bounces: [8, 9, 10],
+      damageMult: 2.6 * 1.15,
+      allTargetsStatus: { id: 'stun' },
+      startZ: 60,
+      vfxLife: 0.38,
+      vfxColor: '#fff08a',
+      vfxRadius: 16
+    }
+  ]
+};
+
+const EARTH_BURST: AbilitySpec = {
+  effects: [
+    {
+      type: 'shield',
+      campFlat: 28,
+      maxPctOfCampMaxHp: 0.5
+    },
+    {
+      type: 'nova',
+      origin: 'caster',
+      radius: 260,
+      damageMult: 2.6 * 1.1,
+      knockback: 55,
+      status: { id: 'stun' },
+      vfxKind: 'burst',
+      vfxRadius: [245, 280, 315],
+      vfxLife: 0.65
+    }
+  ]
+};
+
+export function registerDefaultContent(): void {
+  // ---- Elements ----
+  defineElement({
+    id: 'fire',
+    name: 'Fire',
+    glyph: 'F',
+    color: '#ef6c3f',
+    light: '#ffb07c',
+    dark: '#8f2e17',
+    isCore: true,
+    emitsLight: true,
+    matchups: { grass: 1.5, water: 0.65, earth: 0.65 }
+  });
+  defineElement({
+    id: 'water',
+    name: 'Water',
+    glyph: 'W',
+    color: '#3f9be8',
+    light: '#8fd2ff',
+    dark: '#184b82',
+    isCore: true,
+    matchups: { fire: 1.5, earth: 1.5, grass: 0.65, electric: 0.65 }
+  });
+  defineElement({
+    id: 'grass',
+    name: 'Grass',
+    glyph: 'G',
+    color: '#57b85f',
+    light: '#9ee899',
+    dark: '#255c2b',
+    isCore: true,
+    matchups: { water: 1.5, earth: 1.5, fire: 0.65 }
+  });
+  defineElement({
+    id: 'electric',
+    name: 'Electric',
+    glyph: 'E',
+    color: '#f2c938',
+    light: '#fff08a',
+    dark: '#8c690b',
+    isCore: true,
+    emitsLight: true,
+    matchups: { water: 1.5, earth: 0.65, grass: 0.65 }
+  });
+  defineElement({
+    id: 'earth',
+    name: 'Earth',
+    glyph: 'R',
+    color: '#c48f5a',
+    light: '#e8c499',
+    dark: '#694420',
+    isCore: true,
+    matchups: { fire: 1.5, electric: 1.5, water: 0.65, grass: 0.65 }
+  });
+  defineElement({
+    id: 'neutral',
+    name: 'Neutral',
+    glyph: 'N',
+    color: '#9aa4b5',
+    light: '#d0d7e3',
+    dark: '#4c5463',
+    isCore: false,
+    matchups: {}
+  });
+
+  // ---- Statuses ----
+  defineStatus({
+    id: 'burn',
+    name: 'Burn',
+    color: '#ff9944',
+    defaultDuration: 3.0,
+    stackRule: 'max_potency_refresh',
+    tickInterval: 0.5,
+    dotElement: 'fire',
+    eyeColor: '#ff9944'
+  });
+  defineStatus({
+    id: 'slow',
+    name: 'Slow',
+    color: '#6faed6',
+    defaultDuration: 2.4,
+    stackRule: 'refresh',
+    moveSpeedMult: 0.58,
+    tintColor: '#6faed6',
+    tintPriority: 10
+  });
+  defineStatus({
+    id: 'stun',
+    name: 'Stun',
+    color: '#ffe985',
+    defaultDuration: 0.7,
+    bossDurationMult: 0.3,
+    stackRule: 'refresh',
+    preventsAction: true,
+    tintColor: '#ffe985',
+    tintPriority: 20
+  });
+
+  // ---- Companion Species ----
+  defineSpecies({
+    id: 'emberkit',
+    element: 'fire',
+    role: 'ranged',
+    attackStyle: 'fireball',
+    forms: ['Emberkit', 'Flarelynx', 'Solarion'],
+    burstName: 'Solar Nova',
+    summary: 'Fires burning embers that ignite enemies on hit.',
+    baseHp: 95,
+    baseDamage: 18,
+    baseCooldown: 0.78,
+    range: 250,
+    moveSpeed: 175,
+    radius: 14,
+    baseHeight: 30,
+    hoverZ: 0,
+    tags: ['fire', 'ranged', 'burn'],
+    attack: {
+      effects: [
+        {
+          type: 'projectile',
+          count: [1, 2, 3],
+          spread: 0.2,
+          speed: 440,
+          radius: [9.5, 11, 12.5],
+          damageMult: [1, 0.78, 0.78],
+          pierce: [0, 0, 1],
+          life: 0.85,
+          splashRadius: [0, 42, 42],
+          status: { id: 'burn', potencyMult: 0.28 },
+          spawnZ: 18
+        }
+      ]
+    },
+    burst: FIRE_BURST
+  });
+
+  defineSpecies({
+    id: 'pebblefin',
+    element: 'water',
+    role: 'striker',
+    attackStyle: 'hydro_wave',
+    forms: ['Pebblefin', 'Tideclaw', 'Leviadon'],
+    burstName: 'Tidal Surge',
+    summary: 'Launches piercing water arcs that push and slow foes.',
+    baseHp: 120,
+    baseDamage: 16,
+    baseCooldown: 0.72,
+    range: 190,
+    moveSpeed: 182,
+    radius: 15,
+    baseHeight: 28,
+    hoverZ: 0,
+    tags: ['water', 'striker', 'slow'],
+    attack: {
+      effects: [
+        {
+          type: 'projectile',
+          count: [1, 1, 2],
+          spread: 0.16,
+          speed: 390,
+          radius: [13, 15, 17],
+          damageMult: 1,
+          pierce: [3, 4, 5],
+          life: 0.68,
+          status: { id: 'slow' },
+          spawnZ: 14
+        }
+      ]
+    },
+    burst: WATER_BURST
+  });
+
+  defineSpecies({
+    id: 'sproutling',
+    element: 'grass',
+    role: 'support',
+    attackStyle: 'vine_bloom',
+    forms: ['Sproutling', 'Thornback', 'Verdantaur'],
+    burstName: 'Wild Grove',
+    summary: 'Whips foes with vines and drops healing blooms.',
+    baseHp: 115,
+    baseDamage: 13,
+    baseCooldown: 0.95,
+    range: 205,
+    moveSpeed: 165,
+    radius: 14,
+    baseHeight: 32,
+    hoverZ: 0,
+    tags: ['grass', 'support', 'heal'],
+    attack: {
+      effects: [
+        {
+          type: 'strike',
+          damageMult: 1,
+          status: { id: 'slow' },
+          vfxKind: 'slash',
+          vfxRadius: [44, 52, 60],
+          vfxLife: 0.24
+        },
+        {
+          type: 'zone',
+          origin: 'caster',
+          zone: {
+            kind: 'heal',
+            radius: [76, 90, 104],
+            duration: 2.8,
+            initialTick: 0.4,
+            tickInterval: 0.5,
+            powerFlat: [5, 7, 9],
+            uniquePerSource: true
+          }
+        }
+      ]
+    },
+    burst: GRASS_BURST
+  });
+
+  defineSpecies({
+    id: 'sparkip',
+    element: 'electric',
+    role: 'striker',
+    attackStyle: 'chain_lightning',
+    forms: ['Sparkip', 'Voltfox', 'Raijinn'],
+    burstName: 'Thunderstorm',
+    summary: 'Fast bolt striker whose lightning chains between enemies.',
+    baseHp: 88,
+    baseDamage: 15,
+    baseCooldown: 0.62,
+    range: 235,
+    moveSpeed: 215,
+    radius: 13,
+    baseHeight: 29,
+    hoverZ: 0,
+    tags: ['electric', 'striker', 'stun'],
+    attack: {
+      effects: [
+        {
+          type: 'chain',
+          mode: 'hop',
+          bounces: [3, 4, 5],
+          jumpRadius: 185,
+          falloff: 0.8,
+          firstTargetStatus: { id: 'stun' },
+          vfxLife: 0.2,
+          vfxRadius: 10
+        }
+      ]
+    },
+    burst: ELECTRIC_BURST
+  });
+
+  defineSpecies({
+    id: 'cragpup',
+    element: 'earth',
+    role: 'tank',
+    attackStyle: 'quake_slam',
+    forms: ['Cragpup', 'Bouldermane', 'Terragolem'],
+    burstName: 'Earthshatter',
+    summary: 'Sturdy bruiser that slams the ground with shockwaves.',
+    baseHp: 185,
+    baseDamage: 20,
+    baseCooldown: 1.05,
+    range: 86,
+    moveSpeed: 148,
+    radius: 17,
+    baseHeight: 34,
+    hoverZ: 0,
+    tags: ['earth', 'tank', 'melee'],
+    attack: {
+      effects: [
+        {
+          type: 'nova',
+          origin: 'caster',
+          radius: [112, 132, 152],
+          damageMult: 1,
+          knockback: 18,
+          status: { id: 'stun', minStage: 2 },
+          vfxKind: 'ring',
+          vfxLife: 0.35
+        }
+      ]
+    },
+    burst: EARTH_BURST
+  });
+
+  defineSpecies({
+    id: 'cinderwing',
+    element: 'fire',
+    role: 'aoe',
+    attackStyle: 'feather_burst',
+    forms: ['Cinderwing', 'Pyrohawk', 'Phoenixis'],
+    burstName: 'Inferno Dive',
+    summary: 'Hovering firebird raining splash flames over packs.',
+    baseHp: 90,
+    baseDamage: 16,
+    baseCooldown: 0.9,
+    range: 265,
+    moveSpeed: 200,
+    radius: 13,
+    baseHeight: 26,
+    hoverZ: 22,
+    tags: ['fire', 'aoe', 'flying', 'burn'],
+    attack: {
+      effects: [
+        {
+          type: 'lob',
+          flightTime: 0.52,
+          spawnZ: 20,
+          vzAdjust: -20,
+          radius: [11.5, 13, 14.5],
+          splashRadius: [84, 100, 116],
+          status: { id: 'burn', potencyMult: 0.28 }
+        }
+      ]
+    },
+    burst: FIRE_BURST
+  });
+
+  defineSpecies({
+    id: 'dewdrop',
+    element: 'water',
+    role: 'aoe',
+    attackStyle: 'cryo_lob',
+    forms: ['Dewdrop', 'Frostshell', 'Glaciarch'],
+    burstName: 'Blizzard Ring',
+    summary: 'Lobs chilling globes that leave slowing frost zones.',
+    baseHp: 112,
+    baseDamage: 15,
+    baseCooldown: 1.08,
+    range: 260,
+    moveSpeed: 158,
+    radius: 14,
+    baseHeight: 27,
+    hoverZ: 0,
+    tags: ['water', 'aoe', 'slow'],
+    attack: {
+      effects: [
+        {
+          type: 'lob',
+          flightTime: 0.58,
+          spawnZ: 18,
+          radius: [11.5, 13, 14.5],
+          splashRadius: [76, 90, 104],
+          status: { id: 'slow' },
+          onLandZone: {
+            kind: 'chill',
+            radiusMult: 0.9,
+            duration: 2.6,
+            initialTick: 0.35,
+            tickInterval: 0.5,
+            powerMult: 0.2,
+            powerMin: 3,
+            status: { id: 'slow' },
+            elementOverride: 'water'
+          }
+        }
+      ]
+    },
+    burst: WATER_BURST
+  });
+
+  defineSpecies({
+    id: 'mossmite',
+    element: 'grass',
+    role: 'tank',
+    attackStyle: 'root_cleave',
+    forms: ['Mossmite', 'Brambletusk', 'Elderoot'],
+    burstName: 'Root Prison',
+    summary: 'Thick sentinel whose cleaves snare packs in thorns.',
+    baseHp: 170,
+    baseDamage: 17,
+    baseCooldown: 0.98,
+    range: 92,
+    moveSpeed: 142,
+    radius: 16,
+    baseHeight: 33,
+    hoverZ: 0,
+    tags: ['grass', 'tank', 'melee'],
+    attack: {
+      effects: [
+        {
+          type: 'nova',
+          origin: 'caster',
+          radius: [114, 132, 150],
+          damageMult: 1,
+          status: { id: 'slow' },
+          vfxKind: 'ring',
+          vfxLife: 0.34
+        },
+        {
+          type: 'zone',
+          origin: 'caster',
+          zone: {
+            kind: 'thorn',
+            radius: [97, 112, 128],
+            duration: 2.2,
+            initialTick: 0.35,
+            tickInterval: 0.5,
+            powerMult: 0.32,
+            powerMin: 4,
+            status: { id: 'slow' },
+            elementOverride: 'grass'
+          }
+        }
+      ]
+    },
+    burst: GRASS_BURST
+  });
+
+  // ---- Enemies & Bosses ----
+  defineEnemy({
+    id: 'swarmer',
+    archetype: 'swarmer',
+    name: 'Mite',
+    baseHp: 34,
+    speed: 108,
+    damage: 8,
+    radius: 12,
+    height: 22,
+    attackRange: 26,
+    attackCooldown: 1.0,
+    burstReward: 4,
+    essenceReward: 4,
+    cost: 1.0,
+    minNight: 1,
+    weight: 38,
+    tags: ['swarm', 'melee'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 240,
+    attackMode: 'melee',
+    visual: { shape: 'wedge' }
+  });
+
+  defineEnemy({
+    id: 'skirmisher',
+    archetype: 'skirmisher',
+    name: 'Stalker',
+    baseHp: 62,
+    speed: 96,
+    damage: 13,
+    radius: 15,
+    height: 32,
+    attackRange: 30,
+    attackCooldown: 1.15,
+    burstReward: 6,
+    essenceReward: 6,
+    cost: 1.7,
+    minNight: 1,
+    weight: 22,
+    tags: ['melee'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 240,
+    attackMode: 'melee',
+    visual: { shape: 'horned' }
+  });
+
+  defineEnemy({
+    id: 'spitter',
+    archetype: 'spitter',
+    name: 'Spitter',
+    baseHp: 52,
+    speed: 82,
+    damage: 12,
+    radius: 15,
+    height: 30,
+    attackRange: 225,
+    attackCooldown: 2.0,
+    burstReward: 7,
+    essenceReward: 7,
+    cost: 2.1,
+    minNight: 2,
+    weight: 16,
+    tags: ['ranged'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 240,
+    attackMode: 'projectile',
+    projectileSpeed: 265,
+    projectileRadius: 7,
+    projectileLife: 1.25,
+    visual: { shape: 'sac' }
+  });
+
+  defineEnemy({
+    id: 'charger',
+    archetype: 'charger',
+    name: 'Rammer',
+    baseHp: 90,
+    speed: 90,
+    damage: 19,
+    radius: 18,
+    height: 34,
+    attackRange: 34,
+    attackCooldown: 1.35,
+    burstReward: 9,
+    essenceReward: 9,
+    cost: 2.6,
+    minNight: 2,
+    weight: 14,
+    tags: ['charger', 'melee'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 240,
+    attackMode: 'melee',
+    lunge: {
+      minDist: 90,
+      maxDist: 300,
+      windup: 0.35,
+      duration: 0.52,
+      speedMult: 2.9,
+      cooldown: 2.6,
+      damageMult: 1.25,
+      knockback: 36
+    },
+    visual: { shape: 'horned' }
+  });
+
+  defineEnemy({
+    id: 'brute',
+    archetype: 'brute',
+    name: 'Siege Brute',
+    baseHp: 175,
+    speed: 62,
+    damage: 24,
+    radius: 24,
+    height: 50,
+    attackRange: 44,
+    attackCooldown: 1.65,
+    burstReward: 12,
+    essenceReward: 14,
+    cost: 4.2,
+    minNight: 3,
+    weight: 10,
+    tags: ['heavy', 'siege'],
+    targetPriority: 'camp_only',
+    aggroRadius: 0,
+    attackMode: 'melee',
+    visual: { shape: 'brute' }
+  });
+
+  defineBoss({
+    id: 'boss',
+    archetype: 'boss',
+    name: 'Alpha Warden',
+    baseHp: 560,
+    speed: 68,
+    damage: 32,
+    radius: 34,
+    height: 76,
+    attackRange: 62,
+    attackCooldown: 1.5,
+    burstReward: 30,
+    essenceReward: 45,
+    cost: 18,
+    minNight: 3,
+    bossCadence: 3,
+    weight: 10,
+    tags: ['boss', 'heavy'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 320,
+    attackMode: 'melee',
+    visual: { shape: 'brute', crown: true }
+  });
+
+  // ---- Biomes ----
+  defineBiome({
+    id: 'woodland',
+    name: 'Whispering Woodland',
+    obstacleWeights: [
+      { kind: 'tree', weight: 62 },
+      { kind: 'rock', weight: 20 },
+      { kind: 'pond', weight: 12 },
+      { kind: 'pillar', weight: 6 }
+    ],
+    preferredElements: ['grass', 'earth', 'water'],
+    clusterCount: 15,
+    clusterSpread: 95,
+    palette: {
+      base: '#3f5f3a',
+      outer: '#233520',
+      road: '#8a6f4d',
+      patchLight: 'rgba(105, 146, 82, 0.34)',
+      patchDark: 'rgba(34, 58, 30, 0.3)',
+      treeTop: '#588a48',
+      treeMid: '#3f6c36',
+      treeDark: '#264422',
+      rockTop: '#8e9699',
+      rockSide: '#5b6367',
+      pond: '#387ea8',
+      pondRim: '#627d58'
+    }
+  });
+
+  defineBiome({
+    id: 'ashen',
+    name: 'Ashen Badlands',
+    obstacleWeights: [
+      { kind: 'rock', weight: 52 },
+      { kind: 'pillar', weight: 22 },
+      { kind: 'tree', weight: 16 },
+      { kind: 'ruin_wall', weight: 10 }
+    ],
+    preferredElements: ['fire', 'earth', 'electric'],
+    clusterCount: 14,
+    clusterSpread: 90,
+    palette: {
+      base: '#5a463d',
+      outer: '#2e221d',
+      road: '#856c5d',
+      patchLight: 'rgba(128, 96, 78, 0.3)',
+      patchDark: 'rgba(42, 30, 26, 0.35)',
+      treeTop: '#6b4f3a',
+      treeMid: '#4e3929',
+      treeDark: '#302218',
+      rockTop: '#7d726e',
+      rockSide: '#4a413f',
+      pond: '#486675',
+      pondRim: '#6e5c52'
+    }
+  });
+
+  defineBiome({
+    id: 'fen',
+    name: 'Misty Fen',
+    obstacleWeights: [
+      { kind: 'pond', weight: 32 },
+      { kind: 'tree', weight: 46 },
+      { kind: 'rock', weight: 14 },
+      { kind: 'pillar', weight: 8 }
+    ],
+    preferredElements: ['water', 'grass', 'electric'],
+    clusterCount: 14,
+    clusterSpread: 105,
+    palette: {
+      base: '#3a544a',
+      outer: '#1e2e28',
+      road: '#73654d',
+      patchLight: 'rgba(84, 122, 102, 0.3)',
+      patchDark: 'rgba(26, 44, 38, 0.34)',
+      treeTop: '#4c7864',
+      treeMid: '#355849',
+      treeDark: '#1f362d',
+      rockTop: '#7f8c87',
+      rockSide: '#4b5752',
+      pond: '#2d6e70',
+      pondRim: '#4a6b5e'
+    }
+  });
+
+  defineBiome({
+    id: 'highlands',
+    name: 'Storm Highlands',
+    obstacleWeights: [
+      { kind: 'rock', weight: 40 },
+      { kind: 'pillar', weight: 28 },
+      { kind: 'tree', weight: 22 },
+      { kind: 'pond', weight: 10 }
+    ],
+    preferredElements: ['electric', 'earth', 'water'],
+    clusterCount: 13,
+    clusterSpread: 95,
+    palette: {
+      base: '#4e5c45',
+      outer: '#2a3324',
+      road: '#918268',
+      patchLight: 'rgba(118, 134, 96, 0.3)',
+      patchDark: 'rgba(42, 52, 38, 0.32)',
+      treeTop: '#5b7a50',
+      treeMid: '#405a39',
+      treeDark: '#263822',
+      rockTop: '#969ca3',
+      rockSide: '#5b6169',
+      pond: '#417fa6',
+      pondRim: '#6d7863'
+    }
+  });
+
+  defineBiome({
+    id: 'ruins',
+    name: 'Sunken Ruins',
+    obstacleWeights: [
+      { kind: 'ruin_wall', weight: 34 },
+      { kind: 'pillar', weight: 34 },
+      { kind: 'rock', weight: 18 },
+      { kind: 'pond', weight: 14 }
+    ],
+    preferredElements: ['earth', 'fire', 'grass'],
+    clusterCount: 14,
+    clusterSpread: 90,
+    palette: {
+      base: '#545547',
+      outer: '#2c2d25',
+      road: '#91826a',
+      patchLight: 'rgba(128, 126, 102, 0.28)',
+      patchDark: 'rgba(44, 45, 36, 0.32)',
+      treeTop: '#66824e',
+      treeMid: '#475c36',
+      treeDark: '#2d3b22',
+      rockTop: '#a39e8d',
+      rockSide: '#666256',
+      pond: '#3b738f',
+      pondRim: '#787564'
+    }
+  });
+
+  // ---- Camp Upgrades ----
+  defineCampUpgrade({
+    id: 'palisade',
+    name: 'Palisade Walls',
+    label: 'PALISADE',
+    shortDesc: 'Fortifies camp with +60 Max HP, regenerating Night Shield, and melee thorns.',
+    maxLevel: DEFAULT_MAX_CAMP_UPGRADE_LEVEL,
+    costFormula: (lv) => {
+      const safe = Math.max(0, lv);
+      return { timber: 25 + safe * 20, essence: safe * 12 };
+    },
+    preview: (lv) => {
+      const next = Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, lv + 1);
+      return {
+        currentText: lv === 0 ? 'Unbuilt' : `Shield ${lv * 35} · Thorns ${lv * 6}`,
+        nextText: `+60 Max HP · Shield ${next * 35} · Thorns ${next * 6}`
+      };
+    },
+    modifiers: (lv) => (lv > 0 ? [{ source: 'camp:palisade', stat: 'campThorns', add: lv * 6 }] : [])
+  });
+
+  defineCampUpgrade({
+    id: 'watchtower',
+    name: 'Watchtowers',
+    label: 'WATCHTOWER',
+    shortDesc: 'Builds auto-firing defensive towers (1 at Lv.1, 2 at Lv.3, 3 at Lv.5; splash at Lv.4+).',
+    maxLevel: DEFAULT_MAX_CAMP_UPGRADE_LEVEL,
+    costFormula: (lv) => {
+      const safe = Math.max(0, lv);
+      return { timber: 30 + safe * 22, essence: 15 + safe * 18 };
+    },
+    preview: (lv) => {
+      const curr = watchtowerPreviewStats(lv);
+      const next = Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, lv + 1);
+      const nxt = watchtowerPreviewStats(next);
+      return {
+        currentText:
+          lv === 0 ? '0 towers' : `${curr.count} tower${curr.count > 1 ? 's' : ''} · ${curr.damage} DMG`,
+        nextText: `${nxt.count} tower${nxt.count > 1 ? 's' : ''} · ${nxt.damage} DMG${nxt.splashRadius > 0 ? ' · Splash' : ''}`
+      };
+    }
+  });
+
+  defineCampUpgrade({
+    id: 'hearth',
+    name: 'Campfire Hearth',
+    label: 'HEARTH',
+    shortDesc: 'Expands Night light, Day/Night healing aura, revive speed, and Dawn recovery.',
+    maxLevel: DEFAULT_MAX_CAMP_UPGRADE_LEVEL,
+    costFormula: (lv) => {
+      const safe = Math.max(0, lv);
+      return { timber: 20 + safe * 18, essence: 10 + safe * 14 };
+    },
+    preview: (lv) => {
+      const next = Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, lv + 1);
+      return {
+        currentText:
+          lv === 0 ? 'Day +8/s · Dawn +10%' : `Day +${8 + lv * 3.5}/s · Night +${(2.5 * lv).toFixed(1)}/s`,
+        nextText: `Day +${8 + next * 3.5}/s · Night +${(2.5 * next).toFixed(1)}/s · Revive +${next * 25}%`
+      };
+    },
+    modifiers: (lv) =>
+      lv > 0
+        ? [
+            { source: 'camp:hearth', stat: 'dayHealRate', add: lv * 3.5 },
+            { source: 'camp:hearth', stat: 'nightHealRate', add: lv * 2.5 },
+            { source: 'camp:hearth', stat: 'reviveSpeed', add: lv * 0.25 },
+            { source: 'camp:hearth', stat: 'dawnCampRecoveryPct', add: lv * 0.03 },
+            { source: 'camp:hearth', stat: 'campfireLightRadius', add: lv * 48 }
+          ]
+        : []
+  });
+
+  defineCampUpgrade({
+    id: 'totem',
+    name: 'Synergy Totem',
+    label: 'TOTEM',
+    shortDesc: 'Permanently boosts squad DMG, attack speed, and Burst charge gain.',
+    maxLevel: DEFAULT_MAX_CAMP_UPGRADE_LEVEL,
+    costFormula: (lv) => {
+      const safe = Math.max(0, lv);
+      return { timber: 15 + safe * 15, essence: 20 + safe * 20 };
+    },
+    preview: (lv) => {
+      const next = Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, lv + 1);
+      return {
+        currentText:
+          lv === 0 ? 'No bonus' : `+${lv * 12}% DMG · +${lv * 8}% SPD · +${lv * 15}% Burst`,
+        nextText: `+${next * 12}% DMG · +${next * 8}% SPD · +${next * 15}% Burst`
+      };
+    },
+    modifiers: (lv) =>
+      lv > 0
+        ? [
+            { source: 'camp:totem', stat: 'damage', mult: 1 + lv * 0.12 },
+            { source: 'camp:totem', stat: 'attackSpeed', mult: 1 + lv * 0.08 },
+            { source: 'camp:totem', stat: 'moveSpeed', mult: 1 + lv * 0.08 },
+            { source: 'camp:totem', stat: 'burstGain', mult: 1 + lv * 0.15 }
+          ]
+        : []
+  });
+
+  // ---- Starter Relics (data-driven via modifiers & hooks) ----
+  defineRelic({
+    id: 'ember_charm',
+    name: 'Ember Charm',
+    description: 'Fire companions deal +15% damage.',
+    rarity: 'common',
+    modifiers: [
+      { source: 'relic:ember_charm', stat: 'damage', mult: 1.15, filter: { element: 'fire' } }
+    ]
+  });
+
+  defineRelic({
+    id: 'swift_boots',
+    name: 'Swift Boots',
+    description: 'Companions gain +12% move speed and attack speed.',
+    rarity: 'common',
+    modifiers: [
+      { source: 'relic:swift_boots', stat: 'moveSpeed', mult: 1.12 },
+      { source: 'relic:swift_boots', stat: 'attackSpeed', mult: 1.12 }
+    ]
+  });
+
+  defineRelic({
+    id: 'harvest_sigil',
+    name: 'Harvest Sigil',
+    description: 'Gain +1 bonus Essence whenever an enemy is defeated.',
+    rarity: 'rare',
+    hooks: {
+      onKill: (state) => {
+        state.resources.essence += 1;
+      }
+    }
+  });
+}

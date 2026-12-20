@@ -1,6 +1,8 @@
-import { ELEMENT_INFO } from '../engine/elements';
+import { BIOME_PALETTES_LIVE, getEnemyDef } from '../content/index';
+import { getElementMeta } from '../engine/elements';
+import { getStatusRenderHint } from '../engine/statuses';
 import type {
-  BiomeId,
+  BiomePalette,
   CampState,
   CampStructure,
   CompanionInstance,
@@ -16,93 +18,8 @@ import type {
 } from '../engine/types';
 import { GROUND_TILT } from './projection';
 
-export interface BiomePalette {
-  base: string;
-  outer: string;
-  road: string;
-  patchLight: string;
-  patchDark: string;
-  treeTop: string;
-  treeMid: string;
-  treeDark: string;
-  rockTop: string;
-  rockSide: string;
-  pond: string;
-  pondRim: string;
-}
-
-export const BIOME_PALETTES: Record<BiomeId, BiomePalette> = {
-  woodland: {
-    base: '#3f5f3a',
-    outer: '#233520',
-    road: '#8a6f4d',
-    patchLight: 'rgba(105, 146, 82, 0.34)',
-    patchDark: 'rgba(34, 58, 30, 0.3)',
-    treeTop: '#588a48',
-    treeMid: '#3f6c36',
-    treeDark: '#264422',
-    rockTop: '#8e9699',
-    rockSide: '#5b6367',
-    pond: '#387ea8',
-    pondRim: '#627d58'
-  },
-  ashen: {
-    base: '#5a463d',
-    outer: '#2e221d',
-    road: '#856c5d',
-    patchLight: 'rgba(128, 96, 78, 0.3)',
-    patchDark: 'rgba(42, 30, 26, 0.35)',
-    treeTop: '#6b4f3a',
-    treeMid: '#4e3929',
-    treeDark: '#302218',
-    rockTop: '#7d726e',
-    rockSide: '#4a413f',
-    pond: '#486675',
-    pondRim: '#6e5c52'
-  },
-  fen: {
-    base: '#3a544a',
-    outer: '#1e2e28',
-    road: '#73654d',
-    patchLight: 'rgba(84, 122, 102, 0.3)',
-    patchDark: 'rgba(26, 44, 38, 0.34)',
-    treeTop: '#4c7864',
-    treeMid: '#355849',
-    treeDark: '#1f362d',
-    rockTop: '#7f8c87',
-    rockSide: '#4b5752',
-    pond: '#2d6e70',
-    pondRim: '#4a6b5e'
-  },
-  highlands: {
-    base: '#4e5c45',
-    outer: '#2a3324',
-    road: '#918268',
-    patchLight: 'rgba(118, 134, 96, 0.3)',
-    patchDark: 'rgba(42, 52, 38, 0.32)',
-    treeTop: '#5b7a50',
-    treeMid: '#405a39',
-    treeDark: '#263822',
-    rockTop: '#969ca3',
-    rockSide: '#5b6169',
-    pond: '#417fa6',
-    pondRim: '#6d7863'
-  },
-  ruins: {
-    base: '#545547',
-    outer: '#2c2d25',
-    road: '#91826a',
-    patchLight: 'rgba(128, 126, 102, 0.28)',
-    patchDark: 'rgba(44, 45, 36, 0.32)',
-    treeTop: '#66824e',
-    treeMid: '#475c36',
-    treeDark: '#2d3b22',
-    rockTop: '#a39e8d',
-    rockSide: '#666256',
-    pond: '#3b738f',
-    pondRim: '#787564'
-  }
-};
+export type { BiomePalette };
+export const BIOME_PALETTES: Record<string, BiomePalette> = BIOME_PALETTES_LIVE;
 
 export function drawGroundShadow(
   ctx: CanvasRenderingContext2D,
@@ -581,7 +498,7 @@ export function drawShrine25D(
   zoom: number,
   time: number
 ): void {
-  const meta = ELEMENT_INFO[shrine.element];
+  const meta = getElementMeta(shrine.element);
   const ringR = (shrine.radius + 16) * zoom;
   ctx.save();
 
@@ -687,7 +604,7 @@ export function drawPortal(
   const rx = 38 * zoom;
   const ry = rx * GROUND_TILT;
   const mainEl = portal.elements[0] ?? 'neutral';
-  const color = ELEMENT_INFO[mainEl].color;
+  const color = getElementMeta(mainEl).color;
   ctx.save();
   ctx.fillStyle = portal.active ? 'rgba(20, 12, 28, 0.85)' : 'rgba(20, 18, 28, 0.45)';
   ctx.beginPath();
@@ -703,7 +620,7 @@ export function drawPortal(
 
   // Element indicator pips
   for (let i = 0; i < portal.elements.length; i++) {
-    const elMeta = ELEMENT_INFO[portal.elements[i]];
+    const elMeta = getElementMeta(portal.elements[i]);
     const px = sx + (i - (portal.elements.length - 1) / 2) * 18 * zoom;
     ctx.fillStyle = elMeta.color;
     ctx.beginPath();
@@ -794,7 +711,7 @@ export function drawCompanion25D(
   zoom: number,
   time: number
 ): void {
-  const meta = ELEMENT_INFO[comp.element];
+  const meta = getElementMeta(comp.element);
   const r = comp.radius * zoom;
   const h = comp.height * zoom;
   const flip = Math.cos(comp.facing) < -0.15 ? -1 : 1;
@@ -894,26 +811,22 @@ export function drawEnemy25D(
   e: EnemyInstance,
   zoom: number
 ): void {
-  const meta = ELEMENT_INFO[e.element];
+  const meta = getElementMeta(e.element);
+  const def = getEnemyDef(e.archetype);
+  const statusHint = getStatusRenderHint(e);
   const r = e.radius * zoom;
   const h = e.height * zoom;
   const flip = Math.cos(e.facing) < -0.15 ? -1 : 1;
 
   ctx.save();
   const baseFill =
-    e.hitFlash > 0
-      ? '#ffffff'
-      : e.stunTimer > 0
-        ? '#ffe985'
-        : e.slowTimer > 0
-          ? '#6faed6'
-          : meta.dark;
+    e.hitFlash > 0 ? '#ffffff' : (statusHint.tintColor ?? meta.dark);
 
   ctx.fillStyle = baseFill;
   ctx.strokeStyle = meta.color;
   ctx.lineWidth = Math.max(1.2, (e.isBoss ? 3 : 1.8) * zoom);
 
-  if (e.archetype === 'swarmer') {
+  if (def.visual.shape === 'wedge') {
     // Low spiky wedge silhouette
     ctx.beginPath();
     ctx.moveTo(sx - r, sy);
@@ -922,7 +835,7 @@ export function drawEnemy25D(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else if (e.archetype === 'brute' || e.archetype === 'boss') {
+  } else if (def.visual.shape === 'brute') {
     // Bulky extruded torso + shoulder horns
     ctx.fillRect(sx - r * 0.85, sy - h, r * 1.7, h);
     ctx.strokeRect(sx - r * 0.85, sy - h, r * 1.7, h);
@@ -930,7 +843,7 @@ export function drawEnemy25D(
     ctx.beginPath();
     ctx.ellipse(sx, sy - h, r * 0.9, r * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
-    if (e.isBoss) {
+    if (def.visual.crown) {
       // Crown spikes
       ctx.fillStyle = '#ffe066';
       for (let k = -1; k <= 1; k++) {
@@ -942,7 +855,7 @@ export function drawEnemy25D(
         ctx.fill();
       }
     }
-  } else if (e.archetype === 'spitter') {
+  } else if (def.visual.shape === 'sac') {
     // Bulbous glowing sac
     ctx.beginPath();
     ctx.ellipse(sx, sy - h * 0.52, r * 0.95, h * 0.52, 0, 0, Math.PI * 2);
@@ -953,7 +866,7 @@ export function drawEnemy25D(
     ctx.arc(sx, sy - h * 0.52, r * 0.42, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Skirmisher / Charger horned upright silhouette
+    // Horned upright silhouette
     ctx.beginPath();
     ctx.roundRect(sx - r * 0.78, sy - h, r * 1.56, h, r * 0.45);
     ctx.fill();
@@ -973,7 +886,7 @@ export function drawEnemy25D(
   }
 
   // Angry eyes
-  ctx.fillStyle = e.burnTimer > 0 ? '#ff9944' : '#ffecec';
+  ctx.fillStyle = statusHint.eyeColor ?? '#ffecec';
   ctx.beginPath();
   ctx.arc(sx + flip * r * 0.28, sy - h * 0.62, Math.max(1.5, (e.isBoss ? 4.2 : 2.3) * zoom), 0, Math.PI * 2);
   ctx.fill();

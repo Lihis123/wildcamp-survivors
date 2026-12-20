@@ -1,6 +1,14 @@
 import { hasAnyAffordableCampAction } from '../engine/camp';
-import { ELEMENT_INFO } from '../engine/elements';
+import { getElementMeta } from '../engine/elements';
 import type { GameState } from '../engine/types';
+
+interface PartySlotRefs {
+  root: HTMLElement;
+  dot: HTMLElement;
+  name: HTMLElement;
+  meta: HTMLElement;
+  fill: HTMLElement;
+}
 
 export interface HudActions {
   onOpenCamp: () => void;
@@ -44,7 +52,8 @@ export class HudController {
   private burstFill = document.getElementById('hud-burst-fill') as HTMLElement;
   private burstText = document.getElementById('hud-burst-text') as HTMLElement;
 
-  private lastPartySig = '';
+  private partySlots = new Map<string, PartySlotRefs>();
+  private lastPartyIdsSig = '';
   private lastBuffSig = '';
 
   constructor(actions: HudActions) {
@@ -135,60 +144,70 @@ export class HudController {
         chip.className = 'buff-chip';
         chip.textContent = b.label;
         if (b.element) {
-          chip.style.borderColor = ELEMENT_INFO[b.element].color;
-          chip.style.color = ELEMENT_INFO[b.element].light;
+          const elMeta = getElementMeta(b.element);
+          chip.style.borderColor = elMeta.color;
+          chip.style.color = elMeta.light;
         }
         this.buffRow.appendChild(chip);
       }
     }
 
-    // Companion party strip
-    const partySig = state.companions
-      .map((c) => `${c.id}:${c.level}:${c.stage}:${Math.ceil(c.hp)}:${c.fainted ? 1 : 0}`)
-      .join('|');
-    if (partySig !== this.lastPartySig) {
-      this.lastPartySig = partySig;
+    // Companion party strip: only rebuild DOM when roster IDs/order change; update in place otherwise
+    const partyIdsSig = state.companions.map((c) => c.id).join('|');
+    if (partyIdsSig !== this.lastPartyIdsSig) {
+      this.lastPartyIdsSig = partyIdsSig;
+      this.partySlots.clear();
       this.partyStrip.replaceChildren();
       for (const c of state.companions) {
-        const meta = ELEMENT_INFO[c.element];
         const slot = document.createElement('div');
-        slot.className = c.fainted ? 'party-slot is-fainted' : 'party-slot';
-        slot.style.borderColor = meta.color;
+        slot.className = 'party-slot';
 
         const top = document.createElement('div');
         top.className = 'party-top';
         const dot = document.createElement('span');
         dot.className = 'party-dot';
-        dot.style.backgroundColor = meta.color;
-        dot.textContent = meta.glyph;
         const name = document.createElement('span');
         name.className = 'party-name';
-        name.textContent = c.formName;
         top.append(dot, name);
 
         const metaRow = document.createElement('div');
         metaRow.className = 'party-meta';
-        metaRow.textContent = `Lv.${c.level} ${'★'.repeat(c.stage)}`;
 
         const track = document.createElement('div');
         track.className = 'party-hp-track';
         const fill = document.createElement('div');
         fill.className = 'party-hp-fill';
-        fill.style.backgroundColor = c.fainted ? '#7a7a7a' : meta.light;
-        fill.style.width = `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%`;
         track.appendChild(fill);
 
         slot.append(top, metaRow, track);
         this.partyStrip.appendChild(slot);
+        this.partySlots.set(c.id, { root: slot, dot, name, meta: metaRow, fill });
       }
     }
 
-    // Trainer command buttons
+    for (const c of state.companions) {
+      const refs = this.partySlots.get(c.id);
+      if (!refs) continue;
+      const meta = getElementMeta(c.element);
+      refs.root.classList.toggle('is-fainted', c.fainted);
+      refs.root.style.borderColor = meta.color;
+      refs.dot.style.backgroundColor = meta.color;
+      refs.dot.textContent = meta.glyph;
+      if (refs.name.textContent !== c.formName) refs.name.textContent = c.formName;
+      const levelText = `Lv.${c.level} ${'★'.repeat(c.stage)}`;
+      if (refs.meta.textContent !== levelText) refs.meta.textContent = levelText;
+      refs.fill.style.backgroundColor = c.fainted ? '#7a7a7a' : meta.light;
+      refs.fill.style.width = `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%`;
+    }
+
+    // Trainer command buttons (Burst gated on NIGHT)
     this.btnRecall.classList.toggle('is-active', state.rallyPoint !== null);
     const pct = Math.floor((state.burstCharge / state.burstMax) * 100);
-    const ready = pct >= 100 && state.companions.some((c) => !c.fainted);
+    const full = pct >= 100;
+    const ready =
+      state.phase === 'NIGHT' && full && state.companions.some((c) => !c.fainted);
     this.burstFill.style.height = `${Math.min(100, pct)}%`;
-    this.burstText.textContent = ready ? 'READY!' : `${pct}%`;
+    this.burstText.textContent = ready ? 'READY!' : full ? 'NIGHT' : `${pct}%`;
     this.btnBurst.classList.toggle('is-ready', ready);
     this.btnBurst.disabled = !ready;
   }

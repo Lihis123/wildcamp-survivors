@@ -1,0 +1,626 @@
+import type {
+  AbilityEffect,
+  AbilitySpec,
+  AttackStyle,
+  BiomeId,
+  BiomePalette,
+  CampUpgradeId,
+  CompanionRole,
+  ElementType,
+  EnemyArchetype,
+  GameEventHandler,
+  GameEventName,
+  Modifier,
+  ObstacleKind,
+  RelicId,
+  ResourceStock,
+  StatusId,
+  StatusStackRule
+} from '../engine/types';
+
+export interface ElementDef {
+  id: ElementType;
+  name: string;
+  glyph: string;
+  color: string;
+  light: string;
+  dark: string;
+  isCore: boolean;
+  emitsLight?: boolean;
+  matchups: Record<string, number>;
+}
+
+export interface ElementMeta {
+  id: ElementType;
+  name: string;
+  glyph: string;
+  color: string;
+  light: string;
+  dark: string;
+  emitsLight?: boolean;
+}
+
+export interface StatusDef {
+  id: StatusId;
+  name: string;
+  color: string;
+  defaultDuration: number;
+  bossDurationMult?: number;
+  stackRule: StatusStackRule;
+  maxStacks?: number;
+  tickInterval?: number;
+  dotElement?: ElementType;
+  dotDamageScale?: number;
+  moveSpeedMult?: number;
+  preventsAction?: boolean;
+  tintColor?: string;
+  tintPriority?: number;
+  eyeColor?: string;
+}
+
+export interface CompanionSpeciesDef {
+  id: string;
+  element: ElementType;
+  role: CompanionRole;
+  attackStyle?: AttackStyle;
+  forms: readonly [string, string, string];
+  burstName: string;
+  summary: string;
+  baseHp: number;
+  baseDamage: number;
+  baseCooldown: number;
+  range: number;
+  moveSpeed: number;
+  radius: number;
+  baseHeight: number;
+  hoverZ: number;
+  tags?: readonly string[];
+  attack: AbilitySpec;
+  burst: AbilitySpec;
+}
+
+export interface EnemyLungeDef {
+  minDist: number;
+  maxDist: number;
+  windup: number;
+  duration: number;
+  speedMult: number;
+  cooldown: number;
+  damageMult: number;
+  knockback: number;
+}
+
+export interface EnemyVisualDef {
+  shape: 'wedge' | 'brute' | 'sac' | 'horned';
+  crown?: boolean;
+}
+
+export interface EnemyDef {
+  id: EnemyArchetype;
+  archetype: EnemyArchetype;
+  name: string;
+  baseHp: number;
+  speed: number;
+  damage: number;
+  radius: number;
+  height: number;
+  attackRange: number;
+  attackCooldown: number;
+  burstReward: number;
+  essenceReward: number;
+  cost: number;
+  minNight: number;
+  weight: number;
+  tags: readonly string[];
+  isBoss?: boolean;
+  bossCadence?: number;
+  targetPriority: 'nearest_ally_or_camp' | 'camp_only';
+  aggroRadius: number;
+  attackMode: 'melee' | 'projectile';
+  projectileSpeed?: number;
+  projectileRadius?: number;
+  projectileLife?: number;
+  lunge?: EnemyLungeDef;
+  visual: EnemyVisualDef;
+}
+
+export interface BossDef extends EnemyDef {
+  isBoss: true;
+  bossCadence: number;
+}
+
+export interface BiomeDef {
+  id: BiomeId;
+  name: string;
+  obstacleWeights: { kind: ObstacleKind; weight: number }[];
+  preferredElements: ElementType[];
+  clusterCount: number;
+  clusterSpread: number;
+  palette: BiomePalette;
+}
+
+export interface CampUpgradeDef {
+  id: CampUpgradeId;
+  name: string;
+  shortDesc: string;
+  label: string;
+  maxLevel: number;
+  costFormula: (currentLevel: number) => ResourceStock;
+  preview: (currentLevel: number) => { currentText: string; nextText: string };
+  modifiers?: (level: number) => Modifier[];
+}
+
+export type RelicHooks = {
+  [K in GameEventName]?: GameEventHandler<K>;
+};
+
+export interface RelicDef {
+  id: RelicId;
+  name: string;
+  description: string;
+  rarity: 'common' | 'rare' | 'epic';
+  modifiers?: readonly Modifier[];
+  hooks?: RelicHooks;
+}
+
+export interface RegistrySnapshot {
+  elements: Map<ElementType, ElementDef>;
+  statuses: Map<StatusId, StatusDef>;
+  species: Map<string, CompanionSpeciesDef>;
+  enemies: Map<EnemyArchetype, EnemyDef>;
+  bosses: Map<EnemyArchetype, BossDef>;
+  biomes: Map<BiomeId, BiomeDef>;
+  campUpgrades: Map<CampUpgradeId, CampUpgradeDef>;
+  relics: Map<RelicId, RelicDef>;
+}
+
+export interface RegistryValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+const FALLBACK_ELEMENT_META: ElementMeta = {
+  id: 'neutral',
+  name: 'Neutral',
+  glyph: 'N',
+  color: '#9aa4b5',
+  light: '#d0d7e3',
+  dark: '#4c5463',
+  emitsLight: false
+};
+
+export class ContentRegistry {
+  readonly elements = new Map<ElementType, ElementDef>();
+  readonly statuses = new Map<StatusId, StatusDef>();
+  readonly species = new Map<string, CompanionSpeciesDef>();
+  readonly enemies = new Map<EnemyArchetype, EnemyDef>();
+  readonly bosses = new Map<EnemyArchetype, BossDef>();
+  readonly biomes = new Map<BiomeId, BiomeDef>();
+  readonly campUpgrades = new Map<CampUpgradeId, CampUpgradeDef>();
+  readonly relics = new Map<RelicId, RelicDef>();
+
+  // Synced live compatibility structures updated on every define* / restore
+  readonly elementInfoLive: Record<string, ElementMeta> = {};
+  readonly coreElementsLive: ElementType[] = [];
+  readonly companionSpeciesLive: CompanionSpeciesDef[] = [];
+  readonly enemyArchetypesLive: Record<string, EnemyDef> = {};
+  readonly biomesLive: BiomeDef[] = [];
+  readonly biomePalettesLive: Record<string, BiomePalette> = {};
+  readonly campUpgradeDefsLive: CampUpgradeDef[] = [];
+
+  private syncElementLive(): void {
+    for (const k of Object.keys(this.elementInfoLive)) delete this.elementInfoLive[k];
+    this.coreElementsLive.length = 0;
+    for (const el of this.elements.values()) {
+      this.elementInfoLive[el.id] = {
+        id: el.id,
+        name: el.name,
+        glyph: el.glyph,
+        color: el.color,
+        light: el.light,
+        dark: el.dark,
+        emitsLight: el.emitsLight
+      };
+      if (el.isCore) {
+        this.coreElementsLive.push(el.id);
+      }
+    }
+  }
+
+  private syncSpeciesLive(): void {
+    this.companionSpeciesLive.length = 0;
+    for (const sp of this.species.values()) {
+      this.companionSpeciesLive.push(sp);
+    }
+  }
+
+  private syncEnemyLive(): void {
+    for (const k of Object.keys(this.enemyArchetypesLive)) delete this.enemyArchetypesLive[k];
+    for (const en of this.enemies.values()) {
+      this.enemyArchetypesLive[en.id] = en;
+    }
+  }
+
+  private syncBiomeLive(): void {
+    this.biomesLive.length = 0;
+    for (const k of Object.keys(this.biomePalettesLive)) delete this.biomePalettesLive[k];
+    for (const b of this.biomes.values()) {
+      this.biomesLive.push(b);
+      this.biomePalettesLive[b.id] = b.palette;
+    }
+  }
+
+  private syncCampUpgradeLive(): void {
+    this.campUpgradeDefsLive.length = 0;
+    for (const u of this.campUpgrades.values()) {
+      this.campUpgradeDefsLive.push(u);
+    }
+  }
+
+  defineElement(def: ElementDef): ElementDef {
+    this.elements.set(def.id, def);
+    this.syncElementLive();
+    return def;
+  }
+
+  defineStatus(def: StatusDef): StatusDef {
+    this.statuses.set(def.id, def);
+    return def;
+  }
+
+  defineSpecies(def: CompanionSpeciesDef): CompanionSpeciesDef {
+    this.species.set(def.id, def);
+    this.syncSpeciesLive();
+    return def;
+  }
+
+  defineEnemy(def: EnemyDef): EnemyDef {
+    this.enemies.set(def.id, def);
+    if (def.isBoss) {
+      this.bosses.set(def.id, { ...def, isBoss: true, bossCadence: def.bossCadence ?? 3 });
+    }
+    this.syncEnemyLive();
+    return def;
+  }
+
+  defineBoss(def: Omit<BossDef, 'isBoss'> & { isBoss?: true }): BossDef {
+    const boss: BossDef = { ...def, isBoss: true };
+    this.bosses.set(boss.id, boss);
+    this.enemies.set(boss.id, boss);
+    this.syncEnemyLive();
+    return boss;
+  }
+
+  defineBiome(def: BiomeDef): BiomeDef {
+    this.biomes.set(def.id, def);
+    this.syncBiomeLive();
+    return def;
+  }
+
+  defineCampUpgrade(def: CampUpgradeDef): CampUpgradeDef {
+    this.campUpgrades.set(def.id, def);
+    this.syncCampUpgradeLive();
+    return def;
+  }
+
+  defineRelic(def: RelicDef): RelicDef {
+    this.relics.set(def.id, def);
+    return def;
+  }
+
+  snapshot(): RegistrySnapshot {
+    return {
+      elements: new Map(this.elements),
+      statuses: new Map(this.statuses),
+      species: new Map(this.species),
+      enemies: new Map(this.enemies),
+      bosses: new Map(this.bosses),
+      biomes: new Map(this.biomes),
+      campUpgrades: new Map(this.campUpgrades),
+      relics: new Map(this.relics)
+    };
+  }
+
+  restore(snap: RegistrySnapshot): void {
+    this.elements.clear();
+    for (const [k, v] of snap.elements) this.elements.set(k, v);
+    this.statuses.clear();
+    for (const [k, v] of snap.statuses) this.statuses.set(k, v);
+    this.species.clear();
+    for (const [k, v] of snap.species) this.species.set(k, v);
+    this.enemies.clear();
+    for (const [k, v] of snap.enemies) this.enemies.set(k, v);
+    this.bosses.clear();
+    for (const [k, v] of snap.bosses) this.bosses.set(k, v);
+    this.biomes.clear();
+    for (const [k, v] of snap.biomes) this.biomes.set(k, v);
+    this.campUpgrades.clear();
+    for (const [k, v] of snap.campUpgrades) this.campUpgrades.set(k, v);
+    this.relics.clear();
+    for (const [k, v] of snap.relics) this.relics.set(k, v);
+
+    this.syncElementLive();
+    this.syncSpeciesLive();
+    this.syncEnemyLive();
+    this.syncBiomeLive();
+    this.syncCampUpgradeLive();
+  }
+
+  validate(): RegistryValidationResult {
+    const errors: string[] = [];
+
+    // Elements
+    let coreCount = 0;
+    for (const el of this.elements.values()) {
+      if (el.isCore) coreCount++;
+      if (!el.id || !el.name) {
+        errors.push(`Element missing id or name: ${JSON.stringify(el.id)}`);
+      }
+      for (const [target, mult] of Object.entries(el.matchups)) {
+        if (!this.elements.has(target)) {
+          errors.push(`Element "${el.id}" matchup references unknown element "${target}"`);
+        }
+        if (typeof mult !== 'number' || !Number.isFinite(mult) || mult <= 0) {
+          errors.push(`Element "${el.id}" matchup vs "${target}" has invalid multiplier ${mult}`);
+        }
+      }
+    }
+    if (coreCount < 1) {
+      errors.push('Registry must define at least 1 core element.');
+    }
+
+    // Statuses
+    for (const st of this.statuses.values()) {
+      if (!Number.isFinite(st.defaultDuration) || st.defaultDuration <= 0) {
+        errors.push(`Status "${st.id}" must have defaultDuration > 0`);
+      }
+      if (st.dotElement && !this.elements.has(st.dotElement)) {
+        errors.push(`Status "${st.id}" dotElement references unknown element "${st.dotElement}"`);
+      }
+      if (st.tickInterval !== undefined && st.tickInterval <= 0) {
+        errors.push(`Status "${st.id}" tickInterval must be > 0`);
+      }
+      if (st.stackRule === 'stack_intensity' && (st.maxStacks === undefined || st.maxStacks < 1)) {
+        errors.push(`Status "${st.id}" with stack_intensity must set maxStacks >= 1`);
+      }
+    }
+
+    const validateEffectList = (speciesId: string, label: string, effects: readonly AbilityEffect[]) => {
+      if (!Array.isArray(effects)) {
+        errors.push(`Species "${speciesId}" ${label}.effects must be an array`);
+        return;
+      }
+      for (let i = 0; i < effects.length; i++) {
+        const eff = effects[i];
+        const where = `Species "${speciesId}" ${label}[${i}] (${eff.type})`;
+        const checkStatus = (sid?: string) => {
+          if (sid && !this.statuses.has(sid)) {
+            errors.push(`${where} references unknown status "${sid}"`);
+          }
+        };
+        const checkElement = (eid?: string) => {
+          if (eid && !this.elements.has(eid)) {
+            errors.push(`${where} references unknown element "${eid}"`);
+          }
+        };
+
+        if (eff.type === 'projectile' || eff.type === 'lob') {
+          checkStatus(eff.status?.id);
+          if (eff.onLandZone) {
+            checkStatus(eff.onLandZone.status?.id);
+            checkElement(eff.onLandZone.elementOverride);
+          }
+        } else if (eff.type === 'strike' || eff.type === 'nova' || eff.type === 'applyStatus') {
+          checkStatus(eff.status?.id);
+        } else if (eff.type === 'chain') {
+          checkStatus(eff.firstTargetStatus?.id);
+          checkStatus(eff.allTargetsStatus?.id);
+        } else if (eff.type === 'zone') {
+          checkStatus(eff.zone.status?.id);
+          checkElement(eff.zone.elementOverride);
+        } else if (eff.type === 'summon' && eff.kind === 'enemy' && eff.id) {
+          if (!this.enemies.has(eff.id)) {
+            errors.push(`${where} references unknown enemy "${eff.id}"`);
+          }
+        }
+      }
+    };
+
+    // Species
+    for (const sp of this.species.values()) {
+      if (!this.elements.has(sp.element)) {
+        errors.push(`Species "${sp.id}" references unknown element "${sp.element}"`);
+      }
+      if (!sp.forms || sp.forms.length !== 3 || sp.forms.some((f) => !f || !f.trim())) {
+        errors.push(`Species "${sp.id}" must define 3 non-empty evolution forms`);
+      }
+      if (sp.baseHp <= 0 || sp.baseDamage <= 0 || sp.baseCooldown <= 0 || sp.moveSpeed <= 0 || sp.radius <= 0) {
+        errors.push(`Species "${sp.id}" has non-positive base stats`);
+      }
+      validateEffectList(sp.id, 'attack', sp.attack.effects);
+      validateEffectList(sp.id, 'burst', sp.burst.effects);
+    }
+    if (this.species.size < 3) {
+      errors.push('Registry must define at least 3 companion species.');
+    }
+
+    // Enemies & bosses
+    let nightOneRegular = 0;
+    for (const en of this.enemies.values()) {
+      if (en.baseHp <= 0 || en.speed <= 0 || en.damage <= 0 || en.radius <= 0) {
+        errors.push(`Enemy "${en.id}" has non-positive base stats`);
+      }
+      if (en.cost <= 0) {
+        errors.push(`Enemy "${en.id}" must have cost > 0`);
+      }
+      if (en.minNight < 1) {
+        errors.push(`Enemy "${en.id}" must have minNight >= 1`);
+      }
+      if (en.weight < 0) {
+        errors.push(`Enemy "${en.id}" must have weight >= 0`);
+      }
+      if (en.attackCooldown <= 0) {
+        errors.push(`Enemy "${en.id}" must have attackCooldown > 0`);
+      }
+      if (!en.isBoss && en.minNight <= 1 && en.weight > 0) {
+        nightOneRegular++;
+      }
+    }
+    if (nightOneRegular < 1) {
+      errors.push('Registry must define at least 1 regular enemy with minNight <= 1 and weight > 0.');
+    }
+    if (this.bosses.size < 1) {
+      errors.push('Registry must define at least 1 boss.');
+    }
+
+    // Biomes
+    for (const b of this.biomes.values()) {
+      if (!b.obstacleWeights || b.obstacleWeights.length === 0) {
+        errors.push(`Biome "${b.id}" must have at least 1 obstacleWeight`);
+      } else if (b.obstacleWeights.some((w) => w.weight <= 0)) {
+        errors.push(`Biome "${b.id}" has non-positive obstacleWeight`);
+      }
+      for (const el of b.preferredElements) {
+        if (!this.elements.has(el)) {
+          errors.push(`Biome "${b.id}" preferredElements references unknown element "${el}"`);
+        }
+      }
+    }
+    if (this.biomes.size < 2) {
+      errors.push('Registry must define at least 2 biomes.');
+    }
+
+    // Camp upgrades
+    for (const u of this.campUpgrades.values()) {
+      if (u.maxLevel < 1) {
+        errors.push(`CampUpgrade "${u.id}" must have maxLevel >= 1`);
+      }
+      const c0 = u.costFormula(0);
+      if (c0.timber < 0 || c0.essence < 0) {
+        errors.push(`CampUpgrade "${u.id}" has negative level-0 cost`);
+      }
+    }
+
+    // Relics
+    for (const r of this.relics.values()) {
+      if (r.modifiers) {
+        for (const m of r.modifiers) {
+          if (m.filter?.element && !this.elements.has(m.filter.element)) {
+            errors.push(`Relic "${r.id}" modifier references unknown element "${m.filter.element}"`);
+          }
+          if (m.filter?.speciesId && !this.species.has(m.filter.speciesId)) {
+            errors.push(`Relic "${r.id}" modifier references unknown species "${m.filter.speciesId}"`);
+          }
+        }
+      }
+    }
+
+    return { ok: errors.length === 0, errors };
+  }
+
+  assertValid(): void {
+    const res = this.validate();
+    if (!res.ok) {
+      throw new Error(`Invalid content registry:\n- ${res.errors.join('\n- ')}`);
+    }
+  }
+}
+
+export const defaultRegistry = new ContentRegistry();
+
+// Live compatibility exports backed directly by defaultRegistry
+export const ELEMENT_INFO_LIVE: Record<string, ElementMeta> = defaultRegistry.elementInfoLive;
+export const CORE_ELEMENTS_LIVE: readonly ElementType[] = defaultRegistry.coreElementsLive;
+export const COMPANION_SPECIES_LIVE: readonly CompanionSpeciesDef[] = defaultRegistry.companionSpeciesLive;
+export const ENEMY_ARCHETYPES_LIVE: Record<string, EnemyDef> = defaultRegistry.enemyArchetypesLive;
+export const BIOMES_LIVE: readonly BiomeDef[] = defaultRegistry.biomesLive;
+export const BIOME_PALETTES_LIVE: Record<string, BiomePalette> = defaultRegistry.biomePalettesLive;
+export const CAMP_UPGRADE_DEFS_LIVE: readonly CampUpgradeDef[] = defaultRegistry.campUpgradeDefsLive;
+
+// Registration helpers
+export const defineElement = (def: ElementDef) => defaultRegistry.defineElement(def);
+export const defineStatus = (def: StatusDef) => defaultRegistry.defineStatus(def);
+export const defineSpecies = (def: CompanionSpeciesDef) => defaultRegistry.defineSpecies(def);
+export const defineEnemy = (def: EnemyDef) => defaultRegistry.defineEnemy(def);
+export const defineBoss = (def: Omit<BossDef, 'isBoss'> & { isBoss?: true }) =>
+  defaultRegistry.defineBoss(def);
+export const defineBiome = (def: BiomeDef) => defaultRegistry.defineBiome(def);
+export const defineCampUpgrade = (def: CampUpgradeDef) => defaultRegistry.defineCampUpgrade(def);
+export const defineRelic = (def: RelicDef) => defaultRegistry.defineRelic(def);
+
+// Lookup helpers
+export function getElementDef(id: ElementType): ElementDef | undefined {
+  return defaultRegistry.elements.get(id);
+}
+
+export function getElementMeta(id: ElementType): ElementMeta {
+  return defaultRegistry.elementInfoLive[id] ?? FALLBACK_ELEMENT_META;
+}
+
+export function getCoreElements(): readonly ElementType[] {
+  return defaultRegistry.coreElementsLive;
+}
+
+export function getStatusDef(id: StatusId): StatusDef | undefined {
+  return defaultRegistry.statuses.get(id);
+}
+
+export function getAllSpecies(): readonly CompanionSpeciesDef[] {
+  return defaultRegistry.companionSpeciesLive;
+}
+
+export function getSpeciesDef(id: string): CompanionSpeciesDef {
+  const sp = defaultRegistry.species.get(id);
+  if (!sp) {
+    throw new Error(`Unknown companion species: ${id}`);
+  }
+  return sp;
+}
+
+export function getAllEnemies(): EnemyDef[] {
+  return Array.from(defaultRegistry.enemies.values());
+}
+
+export function getEnemyDef(id: EnemyArchetype): EnemyDef {
+  const en = defaultRegistry.enemies.get(id);
+  if (!en) {
+    throw new Error(`Unknown enemy archetype: ${id}`);
+  }
+  return en;
+}
+
+export function getAllBosses(): BossDef[] {
+  return Array.from(defaultRegistry.bosses.values());
+}
+
+export function getAllBiomes(): readonly BiomeDef[] {
+  return defaultRegistry.biomesLive;
+}
+
+export function getBiomeDef(id: BiomeId): BiomeDef {
+  const b = defaultRegistry.biomes.get(id);
+  if (b) return b;
+  if (defaultRegistry.biomesLive.length > 0) return defaultRegistry.biomesLive[0];
+  throw new Error(`Unknown biome: ${id}`);
+}
+
+export function getAllCampUpgrades(): readonly CampUpgradeDef[] {
+  return defaultRegistry.campUpgradeDefsLive;
+}
+
+export function getCampUpgradeDef(id: CampUpgradeId): CampUpgradeDef | undefined {
+  return defaultRegistry.campUpgrades.get(id);
+}
+
+export function getAllRelics(): RelicDef[] {
+  return Array.from(defaultRegistry.relics.values());
+}
+
+export function getRelicDef(id: RelicId): RelicDef | undefined {
+  return defaultRegistry.relics.get(id);
+}
+
+export const validateRegistry = () => defaultRegistry.validate();
+export const assertValidRegistry = () => defaultRegistry.assertValid();
+export const createRegistrySnapshot = () => defaultRegistry.snapshot();
+export const restoreRegistrySnapshot = (snap: RegistrySnapshot) => defaultRegistry.restore(snap);

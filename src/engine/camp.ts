@@ -1,118 +1,31 @@
+import {
+  CAMP_UPGRADE_DEFS_LIVE,
+  DEFAULT_MAX_CAMP_UPGRADE_LEVEL,
+  getAllCampUpgrades,
+  getCampUpgradeDef,
+  type CampUpgradeDef
+} from '../content/index';
+import { computeStat } from './modifiers';
 import type { CampState, CampStructure, CampUpgradeId, ResourceStock } from './types';
 
 export const CAMP_SAFE_RADIUS = 230;
 export const CAMP_CORE_RADIUS = 34;
-export const MAX_CAMP_UPGRADE_LEVEL = 5;
+export const MAX_CAMP_UPGRADE_LEVEL = DEFAULT_MAX_CAMP_UPGRADE_LEVEL;
 export const CAMP_REPAIR_COST: ResourceStock = { timber: 10, essence: 0 };
 export const CAMP_REPAIR_AMOUNT = 65;
 
-export interface CampUpgradeDef {
-  id: CampUpgradeId;
-  name: string;
-  shortDesc: string;
-  maxLevel: number;
-}
-
-export const CAMP_UPGRADE_DEFS: readonly CampUpgradeDef[] = [
-  {
-    id: 'palisade',
-    name: 'Palisade Walls',
-    shortDesc: 'Fortifies camp with +60 Max HP, regenerating Night Shield, and melee thorns.',
-    maxLevel: MAX_CAMP_UPGRADE_LEVEL
-  },
-  {
-    id: 'watchtower',
-    name: 'Watchtowers',
-    shortDesc: 'Builds auto-firing defensive towers (1 at Lv.1, 2 at Lv.3, 3 at Lv.5; splash at Lv.4+).',
-    maxLevel: MAX_CAMP_UPGRADE_LEVEL
-  },
-  {
-    id: 'hearth',
-    name: 'Campfire Hearth',
-    shortDesc: 'Expands Night light, Day/Night healing aura, revive speed, and Dawn recovery.',
-    maxLevel: MAX_CAMP_UPGRADE_LEVEL
-  },
-  {
-    id: 'totem',
-    name: 'Synergy Totem',
-    shortDesc: 'Permanently boosts squad DMG, attack speed, and Burst charge gain.',
-    maxLevel: MAX_CAMP_UPGRADE_LEVEL
-  }
-];
+export type { CampUpgradeDef };
+export const CAMP_UPGRADE_DEFS: readonly CampUpgradeDef[] = CAMP_UPGRADE_DEFS_LIVE;
 
 const BASE_STRUCTURES: readonly CampStructure[] = [
-  {
-    id: 'camp-fire',
-    kind: 'campfire',
-    x: 0,
-    y: 0,
-    radius: 26,
-    height: 36,
-    solid: true
-  },
-  {
-    id: 'camp-tent',
-    kind: 'tent',
-    x: -98,
-    y: -68,
-    radius: 32,
-    height: 56,
-    solid: true
-  },
-  {
-    id: 'camp-crates',
-    kind: 'crates',
-    x: 106,
-    y: -54,
-    radius: 22,
-    height: 30,
-    solid: true
-  },
-  {
-    id: 'camp-banner',
-    kind: 'banner',
-    x: 0,
-    y: -118,
-    radius: 10,
-    height: 82,
-    solid: false
-  },
-  {
-    id: 'camp-lantern-nw',
-    kind: 'lantern',
-    x: -145,
-    y: -110,
-    radius: 9,
-    height: 54,
-    solid: false
-  },
-  {
-    id: 'camp-lantern-ne',
-    kind: 'lantern',
-    x: 145,
-    y: -110,
-    radius: 9,
-    height: 54,
-    solid: false
-  },
-  {
-    id: 'camp-lantern-sw',
-    kind: 'lantern',
-    x: -145,
-    y: 110,
-    radius: 9,
-    height: 54,
-    solid: false
-  },
-  {
-    id: 'camp-lantern-se',
-    kind: 'lantern',
-    x: 145,
-    y: 110,
-    radius: 9,
-    height: 54,
-    solid: false
-  }
+  { id: 'camp-fire', kind: 'campfire', x: 0, y: 0, radius: 26, height: 36, solid: true },
+  { id: 'camp-tent', kind: 'tent', x: -98, y: -68, radius: 32, height: 56, solid: true },
+  { id: 'camp-crates', kind: 'crates', x: 106, y: -54, radius: 22, height: 30, solid: true },
+  { id: 'camp-banner', kind: 'banner', x: 0, y: -118, radius: 10, height: 82, solid: false },
+  { id: 'camp-lantern-nw', kind: 'lantern', x: -145, y: -110, radius: 9, height: 54, solid: false },
+  { id: 'camp-lantern-ne', kind: 'lantern', x: 145, y: -110, radius: 9, height: 54, solid: false },
+  { id: 'camp-lantern-sw', kind: 'lantern', x: -145, y: 110, radius: 9, height: 54, solid: false },
+  { id: 'camp-lantern-se', kind: 'lantern', x: 145, y: 110, radius: 9, height: 54, solid: false }
 ];
 
 const PALISADE_SLOTS: readonly CampStructure[] = [
@@ -139,7 +52,16 @@ const TOTEM_STRUCTURE: CampStructure = {
 };
 
 export function createInitialCamp(): CampState {
-  const camp: CampState = {
+  const upgrades: CampState['upgrades'] = {
+    palisade: 0,
+    watchtower: 0,
+    hearth: 0,
+    totem: 0
+  };
+  for (const def of getAllCampUpgrades()) {
+    if (upgrades[def.id] === undefined) upgrades[def.id] = 0;
+  }
+  return {
     x: 0,
     y: 0,
     radius: CAMP_CORE_RADIUS,
@@ -148,16 +70,10 @@ export function createInitialCamp(): CampState {
     maxHp: 250,
     shield: 0,
     level: 1,
-    upgrades: {
-      palisade: 0,
-      watchtower: 0,
-      hearth: 0,
-      totem: 0
-    },
+    upgrades,
     turretCooldowns: [],
     structures: BASE_STRUCTURES.map((s) => ({ ...s }))
   };
-  return camp;
 }
 
 export function getWatchtowerCount(level: number): number {
@@ -187,61 +103,22 @@ export function getWatchtowerStats(level: number): WatchtowerStats {
 }
 
 export function getCampUpgradeCost(id: CampUpgradeId, currentLevel: number): ResourceStock {
-  const lv = Math.max(0, currentLevel);
-  switch (id) {
-    case 'palisade':
-      return { timber: 25 + lv * 20, essence: lv * 12 };
-    case 'watchtower':
-      return { timber: 30 + lv * 22, essence: 15 + lv * 18 };
-    case 'hearth':
-      return { timber: 20 + lv * 18, essence: 10 + lv * 14 };
-    case 'totem':
-      return { timber: 15 + lv * 15, essence: 20 + lv * 20 };
+  const def = getCampUpgradeDef(id);
+  if (!def) {
+    throw new Error(`Unknown camp upgrade: ${id}`);
   }
+  return def.costFormula(currentLevel);
 }
 
 export function getCampUpgradePreview(
   id: CampUpgradeId,
   currentLevel: number
 ): { currentText: string; nextText: string } {
-  const next = Math.min(MAX_CAMP_UPGRADE_LEVEL, currentLevel + 1);
-  switch (id) {
-    case 'palisade':
-      return {
-        currentText:
-          currentLevel === 0
-            ? 'Unbuilt'
-            : `Shield ${currentLevel * 35} · Thorns ${currentLevel * 6}`,
-        nextText: `+60 Max HP · Shield ${next * 35} · Thorns ${next * 6}`
-      };
-    case 'watchtower': {
-      const curr = getWatchtowerStats(currentLevel);
-      const nxt = getWatchtowerStats(next);
-      return {
-        currentText:
-          currentLevel === 0
-            ? '0 towers'
-            : `${curr.count} tower${curr.count > 1 ? 's' : ''} · ${curr.damage} DMG`,
-        nextText: `${nxt.count} tower${nxt.count > 1 ? 's' : ''} · ${nxt.damage} DMG${nxt.splashRadius > 0 ? ' · Splash' : ''}`
-      };
-    }
-    case 'hearth':
-      return {
-        currentText:
-          currentLevel === 0
-            ? 'Day +8/s · Dawn +10%'
-            : `Day +${8 + currentLevel * 3.5}/s · Night +${(2.5 * currentLevel).toFixed(1)}/s`,
-        nextText: `Day +${8 + next * 3.5}/s · Night +${(2.5 * next).toFixed(1)}/s · Revive +${next * 25}%`
-      };
-    case 'totem':
-      return {
-        currentText:
-          currentLevel === 0
-            ? 'No bonus'
-            : `+${currentLevel * 12}% DMG · +${currentLevel * 8}% SPD · +${currentLevel * 15}% Burst`,
-        nextText: `+${next * 12}% DMG · +${next * 8}% SPD · +${next * 15}% Burst`
-      };
+  const def = getCampUpgradeDef(id);
+  if (!def) {
+    throw new Error(`Unknown camp upgrade: ${id}`);
   }
+  return def.preview(currentLevel);
 }
 
 export function canAfford(resources: ResourceStock, cost: ResourceStock): boolean {
@@ -255,8 +132,8 @@ export function hasAnyAffordableCampAction(
   if (camp.hp < camp.maxHp && canAfford(resources, CAMP_REPAIR_COST)) {
     return true;
   }
-  for (const def of CAMP_UPGRADE_DEFS) {
-    const lv = camp.upgrades[def.id];
+  for (const def of getAllCampUpgrades()) {
+    const lv = camp.upgrades[def.id] ?? 0;
     if (lv >= def.maxLevel) continue;
     if (canAfford(resources, getCampUpgradeCost(def.id, lv))) {
       return true;
@@ -268,24 +145,23 @@ export function hasAnyAffordableCampAction(
 export function syncCampStructures(camp: CampState): void {
   const structures: CampStructure[] = BASE_STRUCTURES.map((s) => ({ ...s }));
 
-  if (camp.upgrades.palisade >= 1) {
+  if ((camp.upgrades.palisade ?? 0) >= 1) {
     for (const p of PALISADE_SLOTS) {
       structures.push({ ...p });
     }
   }
 
-  const towerCount = getWatchtowerCount(camp.upgrades.watchtower);
+  const towerCount = getWatchtowerCount(camp.upgrades.watchtower ?? 0);
   for (let i = 0; i < towerCount; i++) {
     structures.push({ ...WATCHTOWER_SLOTS[i] });
   }
 
-  if (camp.upgrades.totem >= 1) {
+  if ((camp.upgrades.totem ?? 0) >= 1) {
     structures.push({ ...TOTEM_STRUCTURE });
   }
 
   camp.structures = structures;
 
-  // Preserve existing cooldowns when adding towers
   while (camp.turretCooldowns.length < towerCount) {
     camp.turretCooldowns.push(0.2);
   }
@@ -295,12 +171,11 @@ export function syncCampStructures(camp: CampState): void {
 }
 
 function recomputeCampLevel(camp: CampState): void {
-  camp.level =
-    1 +
-    camp.upgrades.palisade +
-    camp.upgrades.watchtower +
-    camp.upgrades.hearth +
-    camp.upgrades.totem;
+  let total = 1;
+  for (const def of getAllCampUpgrades()) {
+    total += camp.upgrades[def.id] ?? 0;
+  }
+  camp.level = total;
 }
 
 export function purchaseCampUpgrade(
@@ -308,8 +183,9 @@ export function purchaseCampUpgrade(
   resources: ResourceStock,
   id: CampUpgradeId
 ): { ok: boolean; newLevel: number } {
-  const current = camp.upgrades[id];
-  if (current >= MAX_CAMP_UPGRADE_LEVEL) {
+  const def = getCampUpgradeDef(id);
+  const current = camp.upgrades[id] ?? 0;
+  if (!def || current >= def.maxLevel) {
     return { ok: false, newLevel: current };
   }
   const cost = getCampUpgradeCost(id, current);
@@ -347,7 +223,10 @@ export function repairCampWithResources(
 }
 
 export function applyDawnCampRecovery(camp: CampState): void {
-  const pct = 0.1 + camp.upgrades.hearth * 0.03;
+  const mods = getAllCampUpgrades().flatMap((def) =>
+    def.modifiers ? def.modifiers(camp.upgrades[def.id] ?? 0) : []
+  );
+  const pct = computeStat(0.1, 'dawnCampRecoveryPct', mods);
   const heal = Math.round(camp.maxHp * pct);
   camp.hp = Math.min(camp.maxHp, camp.hp + heal);
 }
