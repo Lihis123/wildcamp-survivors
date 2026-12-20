@@ -4,6 +4,8 @@ import type {
   AttackStyle,
   BiomeId,
   BiomePalette,
+  CampState,
+  CampStructure,
   CampUpgradeId,
   CompanionRole,
   ElementType,
@@ -148,6 +150,10 @@ export interface CampUpgradeDef {
   costFormula: (currentLevel: number) => ResourceStock;
   preview: (currentLevel: number) => { currentText: string; nextText: string };
   modifiers?: (level: number) => Modifier[];
+  structureSlots?: readonly CampStructure[];
+  structureCountForLevel?: (level: number) => number;
+  onPurchase?: (camp: CampState, newLevel: number) => void;
+  onDusk?: (camp: CampState, level: number) => void;
 }
 
 export type RelicHooks = {

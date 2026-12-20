@@ -10,10 +10,12 @@ import {
   getElementMatchupSummary,
   getElementMeta
 } from '../engine/elements';
+import type { SaveSummary } from '../engine/save';
 import type { CampUpgradeId, DraftCard, GameState } from '../engine/types';
 
 export interface DialogCallbacks {
   onStartNewRun: () => void;
+  onContinueRun: () => void;
   onPickCard: (cardId: string) => void;
   onBuyCampUpgrade: (id: CampUpgradeId) => void;
   onRepairCamp: () => void;
@@ -23,6 +25,7 @@ export interface DialogCallbacks {
 }
 
 export class DialogsController {
+  private btnContinueRun = document.getElementById('btn-continue-run') as HTMLButtonElement | null;
   private titleDialog = document.getElementById('dialog-title') as HTMLDialogElement;
   private draftDialog = document.getElementById('dialog-draft') as HTMLDialogElement;
   private campDialog = document.getElementById('dialog-camp') as HTMLDialogElement;
@@ -59,6 +62,11 @@ export class DialogsController {
     btnNewRun.addEventListener('click', () => {
       if (this.titleDialog.open) this.titleDialog.close('start');
       this.callbacks.onStartNewRun();
+    });
+
+    this.btnContinueRun?.addEventListener('click', () => {
+      if (this.titleDialog.open) this.titleDialog.close('continue');
+      this.callbacks.onContinueRun();
     });
 
     // Guard draft modal against Escape/cancel dismissal when closedby="none" is unsupported (e.g. Safari)
@@ -158,8 +166,16 @@ export class DialogsController {
     return this.pauseDialog.open;
   }
 
-  showTitle(): void {
+  showTitle(savedSummary?: SaveSummary | null): void {
     this.closeAll();
+    if (this.btnContinueRun) {
+      if (savedSummary) {
+        this.btnContinueRun.hidden = false;
+        this.btnContinueRun.textContent = `Continue Day ${savedSummary.day} · ${savedSummary.biomeName}`;
+      } else {
+        this.btnContinueRun.hidden = true;
+      }
+    }
     if (!this.titleDialog.open) this.titleDialog.showModal();
   }
 

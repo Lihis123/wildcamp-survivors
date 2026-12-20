@@ -8,9 +8,32 @@ import {
   defineSpecies,
   defineStatus
 } from './registry';
-import type { AbilitySpec } from '../engine/types';
+import type { AbilitySpec, CampStructure } from '../engine/types';
 
 export const DEFAULT_MAX_CAMP_UPGRADE_LEVEL = 5;
+
+const PALISADE_SLOTS: readonly CampStructure[] = [
+  { id: 'camp-palisade-nw', kind: 'palisade', x: -155, y: -128, radius: 24, height: 42, solid: false },
+  { id: 'camp-palisade-ne', kind: 'palisade', x: 155, y: -128, radius: 24, height: 42, solid: false },
+  { id: 'camp-palisade-sw', kind: 'palisade', x: -155, y: 128, radius: 24, height: 42, solid: false },
+  { id: 'camp-palisade-se', kind: 'palisade', x: 155, y: 128, radius: 24, height: 42, solid: false }
+];
+
+const WATCHTOWER_SLOTS: readonly CampStructure[] = [
+  { id: 'camp-tower-1', kind: 'watchtower', x: 88, y: 72, radius: 18, height: 78, solid: false },
+  { id: 'camp-tower-2', kind: 'watchtower', x: -94, y: 72, radius: 18, height: 78, solid: false },
+  { id: 'camp-tower-3', kind: 'watchtower', x: 0, y: -148, radius: 18, height: 78, solid: false }
+];
+
+const TOTEM_STRUCTURE: CampStructure = {
+  id: 'camp-totem',
+  kind: 'totem',
+  x: 96,
+  y: -112,
+  radius: 14,
+  height: 66,
+  solid: false
+};
 
 function watchtowerCount(level: number): number {
   if (level >= 5) return 3;
@@ -131,8 +154,8 @@ const ELECTRIC_BURST: AbilitySpec = {
     {
       type: 'chain',
       mode: 'fan_nearest',
-      bounces: [8, 9, 10],
-      damageMult: 2.6 * 1.15,
+      bounces: [6, 7, 8],
+      damageMult: 2.6 * 0.95,
       allTargetsStatus: { id: 'stun' },
       startZ: 60,
       vfxLife: 0.38,
@@ -389,8 +412,8 @@ export function registerDefaultContent(): void {
     burstName: 'Thunderstorm',
     summary: 'Fast bolt striker whose lightning chains between enemies.',
     baseHp: 88,
-    baseDamage: 15,
-    baseCooldown: 0.62,
+    baseDamage: 11,
+    baseCooldown: 0.76,
     range: 235,
     moveSpeed: 215,
     radius: 13,
@@ -402,9 +425,9 @@ export function registerDefaultContent(): void {
         {
           type: 'chain',
           mode: 'hop',
-          bounces: [3, 4, 5],
+          bounces: [2, 3, 4],
           jumpRadius: 185,
-          falloff: 0.8,
+          falloff: 0.72,
           firstTargetStatus: { id: 'stun' },
           vfxLife: 0.2,
           vfxRadius: 10
@@ -884,7 +907,19 @@ export function registerDefaultContent(): void {
         nextText: `+60 Max HP · Shield ${next * 35} · Thorns ${next * 6}`
       };
     },
-    modifiers: (lv) => (lv > 0 ? [{ source: 'camp:palisade', stat: 'campThorns', add: lv * 6 }] : [])
+    modifiers: (lv) => (lv > 0 ? [{ source: 'camp:palisade', stat: 'campThorns', add: lv * 6 }] : []),
+    structureSlots: PALISADE_SLOTS,
+    structureCountForLevel: (lv) => (lv >= 1 ? PALISADE_SLOTS.length : 0),
+    onPurchase: (camp, lv) => {
+      camp.maxHp += 60;
+      camp.hp = Math.min(camp.maxHp, camp.hp + 60);
+      camp.shield = Math.max(camp.shield, lv * 35);
+    },
+    onDusk: (camp, lv) => {
+      if (lv > 0) {
+        camp.shield = Math.max(camp.shield, lv * 35);
+      }
+    }
   });
 
   defineCampUpgrade({
@@ -906,7 +941,9 @@ export function registerDefaultContent(): void {
           lv === 0 ? '0 towers' : `${curr.count} tower${curr.count > 1 ? 's' : ''} · ${curr.damage} DMG`,
         nextText: `${nxt.count} tower${nxt.count > 1 ? 's' : ''} · ${nxt.damage} DMG${nxt.splashRadius > 0 ? ' · Splash' : ''}`
       };
-    }
+    },
+    structureSlots: WATCHTOWER_SLOTS,
+    structureCountForLevel: watchtowerCount
   });
 
   defineCampUpgrade({
@@ -965,7 +1002,9 @@ export function registerDefaultContent(): void {
             { source: 'camp:totem', stat: 'moveSpeed', mult: 1 + lv * 0.08 },
             { source: 'camp:totem', stat: 'burstGain', mult: 1 + lv * 0.15 }
           ]
-        : []
+        : [],
+    structureSlots: [TOTEM_STRUCTURE],
+    structureCountForLevel: (lv) => (lv >= 1 ? 1 : 0)
   });
 
   // ---- Starter Relics (data-driven via modifiers & hooks) ----

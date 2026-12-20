@@ -28,29 +28,6 @@ const BASE_STRUCTURES: readonly CampStructure[] = [
   { id: 'camp-lantern-se', kind: 'lantern', x: 145, y: 110, radius: 9, height: 54, solid: false }
 ];
 
-const PALISADE_SLOTS: readonly CampStructure[] = [
-  { id: 'camp-palisade-nw', kind: 'palisade', x: -155, y: -128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-ne', kind: 'palisade', x: 155, y: -128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-sw', kind: 'palisade', x: -155, y: 128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-se', kind: 'palisade', x: 155, y: 128, radius: 24, height: 42, solid: false }
-];
-
-const WATCHTOWER_SLOTS: readonly CampStructure[] = [
-  { id: 'camp-tower-1', kind: 'watchtower', x: 88, y: 72, radius: 18, height: 78, solid: false },
-  { id: 'camp-tower-2', kind: 'watchtower', x: -94, y: 72, radius: 18, height: 78, solid: false },
-  { id: 'camp-tower-3', kind: 'watchtower', x: 0, y: -148, radius: 18, height: 78, solid: false }
-];
-
-const TOTEM_STRUCTURE: CampStructure = {
-  id: 'camp-totem',
-  kind: 'totem',
-  x: 96,
-  y: -112,
-  radius: 14,
-  height: 66,
-  solid: false
-};
-
 export function createInitialCamp(): CampState {
   const upgrades: CampState['upgrades'] = {
     palisade: 0,
@@ -77,6 +54,8 @@ export function createInitialCamp(): CampState {
 }
 
 export function getWatchtowerCount(level: number): number {
+  const def = getCampUpgradeDef('watchtower');
+  if (def?.structureCountForLevel) return def.structureCountForLevel(level);
   if (level >= 5) return 3;
   if (level >= 3) return 2;
   if (level >= 1) return 1;
@@ -145,28 +124,32 @@ export function hasAnyAffordableCampAction(
 export function syncCampStructures(camp: CampState): void {
   const structures: CampStructure[] = BASE_STRUCTURES.map((s) => ({ ...s }));
 
-  if ((camp.upgrades.palisade ?? 0) >= 1) {
-    for (const p of PALISADE_SLOTS) {
-      structures.push({ ...p });
+  for (const def of getAllCampUpgrades()) {
+    if (!def.structureSlots || !def.structureCountForLevel) continue;
+    const lv = camp.upgrades[def.id] ?? 0;
+    const count = Math.min(def.structureSlots.length, Math.max(0, def.structureCountForLevel(lv)));
+    for (let i = 0; i < count; i++) {
+      structures.push({ ...def.structureSlots[i] });
     }
-  }
-
-  const towerCount = getWatchtowerCount(camp.upgrades.watchtower ?? 0);
-  for (let i = 0; i < towerCount; i++) {
-    structures.push({ ...WATCHTOWER_SLOTS[i] });
-  }
-
-  if ((camp.upgrades.totem ?? 0) >= 1) {
-    structures.push({ ...TOTEM_STRUCTURE });
   }
 
   camp.structures = structures;
 
+  const towerCount = structures.filter((s) => s.kind === 'watchtower').length;
   while (camp.turretCooldowns.length < towerCount) {
     camp.turretCooldowns.push(0.2);
   }
   if (camp.turretCooldowns.length > towerCount) {
     camp.turretCooldowns.length = towerCount;
+  }
+}
+
+export function applyDuskCampEffects(camp: CampState): void {
+  for (const def of getAllCampUpgrades()) {
+    const lv = camp.upgrades[def.id] ?? 0;
+    if (lv > 0 && def.onDusk) {
+      def.onDusk(camp, lv);
+    }
   }
 }
 
@@ -195,17 +178,12 @@ export function purchaseCampUpgrade(
 
   resources.timber -= cost.timber;
   resources.essence -= cost.essence;
-  camp.upgrades[id] = current + 1;
+  const newLevel = current + 1;
+  camp.upgrades[id] = newLevel;
   recomputeCampLevel(camp);
-
-  if (id === 'palisade') {
-    camp.maxHp += 60;
-    camp.hp = Math.min(camp.maxHp, camp.hp + 60);
-    camp.shield = Math.max(camp.shield, camp.upgrades.palisade * 35);
-  }
-
+  def.onPurchase?.(camp, newLevel);
   syncCampStructures(camp);
-  return { ok: true, newLevel: camp.upgrades[id] };
+  return { ok: true, newLevel };
 }
 
 export function repairCampWithResources(

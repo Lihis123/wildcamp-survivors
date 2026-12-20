@@ -1,5 +1,11 @@
 import { assertValidRegistry } from './content/index';
 import {
+  clearSavedRun,
+  getSavedRunSummary,
+  loadRunFromStorage,
+  saveRunToStorage
+} from './engine/save';
+import {
   FIXED_DT,
   buyCampUpgrade,
   createNewGame,
@@ -25,9 +31,22 @@ let lastObservedPhase: GamePhase = state.phase;
 
 const dialogs = new DialogsController({
   onStartNewRun: () => {
+    clearSavedRun();
     paused = false;
     input.reset();
     startRun(state);
+    syncPhaseDialogs();
+  },
+  onContinueRun: () => {
+    const loaded = loadRunFromStorage();
+    if (!loaded) {
+      dialogs.showTitle(null);
+      return;
+    }
+    state = loaded;
+    paused = false;
+    input.reset();
+    lastObservedPhase = 'TITLE';
     syncPhaseDialogs();
   },
   onPickCard: (cardId) => {
@@ -56,6 +75,7 @@ const dialogs = new DialogsController({
     input.reset();
   },
   onRestart: () => {
+    clearSavedRun();
     state = createNewGame();
     paused = false;
     input.reset();
@@ -83,6 +103,7 @@ const input = new InputManager(canvas, renderer.camera, renderer.viewport, {
     } else {
       paused = true;
       input.reset();
+      saveRunToStorage(state);
       dialogs.showPause();
     }
   },
@@ -114,6 +135,7 @@ const hud = new HudController({
     if (state.phase === 'DAY' || state.phase === 'DUSK' || state.phase === 'NIGHT' || state.phase === 'DAWN') {
       paused = true;
       input.reset();
+      saveRunToStorage(state);
       dialogs.showPause();
     }
   },
@@ -131,9 +153,13 @@ function syncPhaseDialogs(): void {
   }
   if (state.phase === 'MORNING_DRAFT') {
     paused = false;
+    if (state.day > 1 || state.companions.length > 0) {
+      saveRunToStorage(state);
+    }
     dialogs.showDraft(state);
   } else if (state.phase === 'GAME_OVER') {
     paused = false;
+    clearSavedRun();
     dialogs.showGameOver(state);
   }
 }
@@ -146,12 +172,13 @@ document.addEventListener('visibilitychange', () => {
   ) {
     paused = true;
     input.reset();
+    saveRunToStorage(state);
     dialogs.showPause();
   }
 });
 
-// Show initial title modal
-dialogs.showTitle();
+// Show initial title modal (with Continue button if a valid save exists)
+dialogs.showTitle(getSavedRunSummary());
 
 let lastTime = performance.now();
 let accumulator = 0;

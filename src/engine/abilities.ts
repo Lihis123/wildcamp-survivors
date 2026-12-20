@@ -1,5 +1,6 @@
 import { getElementMeta } from './elements';
 import { createEnemyInstance } from './enemies';
+import type { SpatialHash } from './spatialHash';
 import { applyStatus } from './statuses';
 import type {
   AbilityEffect,
@@ -30,6 +31,7 @@ export interface AbilityExecutionContext {
   z: number;
   baseDamage: number;
   target: EnemyInstance | null;
+  enemyGrid?: SpatialHash<EnemyInstance>;
 }
 
 export interface AbilityRuntimeOps {
@@ -345,7 +347,10 @@ export function executeEffects(
             currDmg *= falloff;
             let next: EnemyInstance | null = null;
             let bestD = jumpRadius;
-            for (const e of state.enemies) {
+            const candidates = ctx.enemyGrid
+              ? ctx.enemyGrid.queryRadius(currX, currY, jumpRadius)
+              : state.enemies;
+            for (const e of candidates) {
               if (e.hp <= 0 || visited.has(e.id)) continue;
               const d = Math.hypot(e.x - currX, e.y - currY);
               if (d < bestD) {
@@ -381,7 +386,10 @@ export function executeEffects(
         const statusSpec = activeStatusForStage(eff.status, ctx.stage);
         if (radius > 0 && (dmgMult > 0 || knockback > 0 || statusSpec)) {
           const dmg = ctx.baseDamage * dmgMult;
-          for (const e of state.enemies) {
+          const candidates = ctx.enemyGrid
+            ? ctx.enemyGrid.queryRadius(origin.x, origin.y, radius)
+            : state.enemies;
+          for (const e of candidates) {
             if (e.hp <= 0) continue;
             const d = Math.hypot(e.x - origin.x, e.y - origin.y);
             if (d <= radius + (eff.vfxKind === 'burst' ? 0 : e.radius)) {
@@ -445,7 +453,10 @@ export function executeEffects(
         const origin = getOrigin(eff.origin, ctx);
         const radius = resolveStageValue(eff.radius, ctx.stage, 120);
         const force = resolveStageValue(eff.force, ctx.stage, 40);
-        for (const e of state.enemies) {
+        const candidates = ctx.enemyGrid
+          ? ctx.enemyGrid.queryRadius(origin.x, origin.y, radius)
+          : state.enemies;
+        for (const e of candidates) {
           if (e.hp <= 0) continue;
           const d = Math.hypot(e.x - origin.x, e.y - origin.y);
           if (d <= radius + e.radius && d > 1) {
@@ -468,7 +479,10 @@ export function executeEffects(
         if (eff.radius !== undefined) {
           const origin = getOrigin(eff.origin, ctx);
           const radius = resolveStageValue(eff.radius, ctx.stage, 100);
-          for (const e of state.enemies) {
+          const candidates = ctx.enemyGrid
+            ? ctx.enemyGrid.queryRadius(origin.x, origin.y, radius)
+            : state.enemies;
+          for (const e of candidates) {
             if (e.hp <= 0) continue;
             if (Math.hypot(e.x - origin.x, e.y - origin.y) <= radius + e.radius) {
               applyStatus(e, statusSpec.id, {

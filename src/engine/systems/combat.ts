@@ -1,0 +1,379 @@
+import { executeEffects, type AbilityRuntimeOps } from '../abilities';
+import { damageCamp } from '../camp';
+import { computeCompanionStats, getSpeciesById } from '../companions';
+import { getEffectivenessLabel, getElementMeta, getElementMultiplier } from '../elements';
+import { emitGameEvent } from '../events';
+import { collectActiveModifiers, computeStat, getStatValue } from '../modifiers';
+import type { SpatialHash } from '../spatialHash';
+import { applyStatus } from '../statuses';
+import type {
+  CompanionInstance,
+  ElementType,
+  EnemyInstance,
+  GameState,
+  Modifier,
+  StatusSpec
+} from '../types';
+
+export const MAX_FLOATING_TEXTS = 70;
+
+export interface FloatingTextOptions {
+  priority?: 'low' | 'normal' | 'high';
+  sourceKey?: string;
+  amount?: number;
+}
+
+export function addFloatingText(
+  state: GameState,
+  text: string,
+  x: number,
+  y: number,
+  z: number,
+  color: string,
+  scale = 1,
+  life = 0.75,
+  opts?: FloatingTextOptions
+): void {
+  const priority = opts?.priority ?? 'normal';
+
+  if (opts?.sourceKey && opts.amount !== undefined) {
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      if (ft.sourceKey === opts.sourceKey && ft.maxLife - ft.life < 0.5) {
+        ft.accumulatedAmount = (ft.accumulatedAmount ?? 0) + opts.amount;
+        ft.text = `${Math.round(ft.accumulatedAmount)}`;
+        ft.x = x;
+        ft.y = y;
+        ft.life = Math.min(ft.maxLife, ft.life + 0.25);
+        return;
+      }
+    }
+  }
+
+  if (state.floatingTexts.length >= MAX_FLOATING_TEXTS) {
+    const lowIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'low');
+    if (lowIdx !== -1) {
+      state.floatingTexts.splice(lowIdx, 1);
+    } else {
+      const normIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'normal');
+      if (normIdx !== -1) {
+        state.floatingTexts.splice(normIdx, 1);
+      } else if (priority !== 'high') {
+        return;
+      } else {
+        state.floatingTexts.shift();
+      }
+    }
+  }
+
+  state.floatingTexts.push({
+    id: `ft-${state.nextEntityId++}`,
+    text,
+    x,
+    y,
+    z,
+    color,
+    scale,
+    life,
+    maxLife: life,
+    priority,
+    sourceKey: opts?.sourceKey,
+    accumulatedAmount: opts?.amount
+  });
+}
+
+export function addShake(state: GameState, intensity: number, duration: number): void {
+  if (intensity > state.shakeIntensity || state.shakeTimer <= 0) {
+    state.shakeIntensity = intensity;
+  }
+  state.shakeTimer = Math.max(state.shakeTimer, duration);
+}
+
+export interface DamageEnemyMeta {
+  sourceId?: string;
+  sourceSpeciesId?: string;
+  isDot?: boolean;
+  dotStatusId?: string;
+}
+
+export function dealDamageToEnemy(
+  state: GameState,
+  enemy: EnemyInstance,
+  rawDamage: number,
+  attackerElement: ElementType,
+  status?: StatusSpec,
+  meta?: DamageEnemyMeta
+): void {
+  if (enemy.hp <= 0) return;
+  const mult = getElementMultiplier(attackerElement, enemy.element);
+  const finalDmg = Math.max(1, Math.round(rawDamage * mult));
+  enemy.hp -= finalDmg;
+  enemy.hitFlash = 0.14;
+
+  const eff = getEffectivenessLabel(mult);
+  const elMeta = getElementMeta(attackerElement);
+  const color = eff === 'super' ? '#ffe066' : eff === 'resist' ? '#b0bac9' : elMeta.light;
+  const text = eff === 'super' ? `${finalDmg}!` : `${finalDmg}`;
+
+  if (meta?.isDot) {
+    addFloatingText(
+      state,
+      text,
+      enemy.x + (Math.random() - 0.5) * 10,
+      enemy.y,
+      enemy.height + 14,
+      color,
+      0.86,
+      0.6,
+      {
+        priority: 'low',
+        sourceKey: `dot:${enemy.id}:${meta.dotStatusId ?? attackerElement}`,
+        amount: finalDmg
+      }
+    );
+  } else {
+    addFloatingText(
+      state,
+      text,
+      enemy.x + (Math.random() - 0.5) * 14,
+      enemy.y,
+      enemy.height + 14,
+      color,
+      eff === 'super' ? 1.22 : eff === 'resist' ? 0.85 : 1.0,
+      0.65,
+      { priority: eff === 'super' ? 'normal' : 'low' }
+    );
+  }
+
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'enemy',
+    targetId: enemy.id,
+    sourceId: meta?.sourceId,
+    sourceSpeciesId: meta?.sourceSpeciesId,
+    attackerElement,
+    rawDamage,
+    finalDamage: finalDmg,
+    multiplier: mult,
+    isDot: meta?.isDot
+  });
+
+  if (status) {
+    const potency =
+      status.potencyFlat !== undefined
+        ? status.potencyFlat
+        : status.potencyMult !== undefined
+          ? Math.max(4, Math.round(rawDamage * status.potencyMult))
+          : 0;
+    applyStatus(enemy, status.id, {
+      duration: status.duration,
+      potency,
+      sourceId: meta?.sourceId,
+      sourceSpeciesId: meta?.sourceSpeciesId
+    });
+  }
+}
+
+export const ABILITY_RUNTIME_OPS: AbilityRuntimeOps = {
+  dealDamageToEnemy: (state, enemy, rawDamage, attackerElement, status, meta) => {
+    dealDamageToEnemy(state, enemy, rawDamage, attackerElement, status, meta);
+  }
+};
+
+export function applyDamageToPlayer(
+  state: GameState,
+  rawDamage: number,
+  attackerElement: ElementType = 'neutral',
+  sourceId?: string
+): void {
+  if (state.player.invulnTimer > 0 || state.player.hp <= 0) return;
+  const applied = Math.max(1, Math.round(rawDamage));
+  state.player.hp = Math.max(0, state.player.hp - applied);
+  state.player.invulnTimer = 0.55;
+  state.player.hitFlash = 0.22;
+  addShake(state, 6, 0.18);
+  addFloatingText(
+    state,
+    `-${applied}`,
+    state.player.x,
+    state.player.y,
+    state.player.height + 18,
+    '#ff7b7b',
+    1.15,
+    0.8,
+    { priority: 'normal' }
+  );
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'player',
+    targetId: 'player',
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: 1
+  });
+}
+
+export function applyDamageToCompanion(
+  state: GameState,
+  comp: CompanionInstance,
+  rawDamage: number,
+  attackerElement: ElementType,
+  sourceId?: string
+): void {
+  if (comp.fainted) return;
+  const mult = getElementMultiplier(attackerElement, comp.element);
+  const applied = Math.max(1, Math.round(rawDamage * mult * 0.85));
+  comp.hp = Math.max(0, comp.hp - applied);
+  comp.hitFlash = 0.16;
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'companion',
+    targetId: comp.id,
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: mult
+  });
+  if (comp.hp <= 0) {
+    comp.fainted = true;
+    comp.reviveTimer = 0;
+    addFloatingText(
+      state,
+      'FAINTED!',
+      comp.x,
+      comp.y,
+      comp.height + 16,
+      '#ff9c9c',
+      1.05,
+      1.1,
+      { priority: 'high' }
+    );
+    emitGameEvent(state, 'onFaint', { companion: comp, attackerElement });
+  }
+}
+
+export function applyCampHit(
+  state: GameState,
+  rawDamage: number,
+  attackerElement: ElementType,
+  sourceId?: string,
+  mods?: readonly Modifier[]
+): number {
+  const takenMult = Math.max(
+    0,
+    mods ? computeStat(1, 'campDamageTaken', mods) : getStatValue(state, 1, 'campDamageTaken')
+  );
+  const scaled = rawDamage * takenMult;
+  const applied = damageCamp(state.camp, scaled);
+  emitGameEvent(state, 'onHit', {
+    targetKind: 'camp',
+    targetId: 'camp',
+    sourceId,
+    attackerElement,
+    rawDamage,
+    finalDamage: applied,
+    multiplier: takenMult
+  });
+  return applied;
+}
+
+export function executeCompanionAttack(
+  state: GameState,
+  comp: CompanionInstance,
+  target: EnemyInstance,
+  mods?: readonly Modifier[],
+  enemyGrid?: SpatialHash<EnemyInstance>
+): void {
+  const species = getSpeciesById(comp.speciesId);
+  const stats = computeCompanionStats(species, comp.level);
+  const activeMods = mods ?? collectActiveModifiers(state);
+  const ctx = {
+    element: comp.element,
+    role: comp.role,
+    speciesId: comp.speciesId,
+    tags: species.tags
+  };
+  const dmg = Math.max(1, computeStat(stats.damage, 'damage', activeMods, ctx));
+  const atkSpd = Math.max(0.25, computeStat(1, 'attackSpeed', activeMods, ctx));
+  const baseCd = computeStat(stats.cooldown, 'cooldown', activeMods, ctx);
+
+  comp.attackCooldown = Math.max(0.2, baseCd / atkSpd);
+  comp.attackAnim = 0.22;
+  comp.facing = Math.atan2(target.y - comp.y, target.x - comp.x);
+
+  executeEffects(
+    state,
+    species.attack.effects,
+    {
+      casterId: comp.id,
+      speciesId: comp.speciesId,
+      element: comp.element,
+      stage: comp.stage,
+      x: comp.x,
+      y: comp.y,
+      z: comp.z,
+      baseDamage: dmg,
+      target,
+      enemyGrid
+    },
+    ABILITY_RUNTIME_OPS
+  );
+}
+
+export function triggerSynergyBurst(
+  state: GameState,
+  mods?: readonly Modifier[],
+  enemyGrid?: SpatialHash<EnemyInstance>
+): boolean {
+  if (state.phase !== 'NIGHT') return false;
+  const active = state.companions.filter((c) => !c.fainted);
+  if (state.burstCharge < state.burstMax || active.length === 0) return false;
+
+  state.burstCharge = 0;
+  addShake(state, 10, 0.4);
+  addFloatingText(
+    state,
+    'SYNERGY BURST!',
+    state.player.x,
+    state.player.y,
+    state.player.height + 34,
+    '#ffe066',
+    1.45,
+    1.4,
+    { priority: 'high' }
+  );
+
+  emitGameEvent(state, 'onBurst', { day: state.day, companions: active });
+
+  const activeMods = mods ?? collectActiveModifiers(state);
+  for (const comp of active) {
+    const species = getSpeciesById(comp.speciesId);
+    const stats = computeCompanionStats(species, comp.level);
+    const ctx = {
+      element: comp.element,
+      role: comp.role,
+      speciesId: comp.speciesId,
+      tags: species.tags
+    };
+    const dmg = Math.max(1, computeStat(stats.damage, 'damage', activeMods, ctx));
+
+    executeEffects(
+      state,
+      species.burst.effects,
+      {
+        casterId: comp.id,
+        speciesId: comp.speciesId,
+        element: comp.element,
+        stage: comp.stage,
+        x: comp.x,
+        y: comp.y,
+        z: comp.z,
+        baseDamage: dmg,
+        target: null,
+        enemyGrid
+      },
+      ABILITY_RUNTIME_OPS
+    );
+  }
+  return true;
+}

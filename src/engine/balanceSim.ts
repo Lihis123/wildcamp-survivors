@@ -10,6 +10,7 @@ import {
   startRun,
   stepSimulation
 } from './simulation';
+import { applyObstacleAvoidance } from './systems/collision';
 import type { CampUpgradeId, DraftCard, GameState, InputState } from './types';
 
 export interface SimRunOptions {
@@ -123,13 +124,31 @@ function runDayCampManagement(state: GameState): void {
   }
 }
 
-function steerToward(input: InputState, fromX: number, fromY: number, toX: number, toY: number): void {
+function steerToward(
+  state: GameState,
+  input: InputState,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  avoidObstacles = false
+): void {
   const dx = toX - fromX;
   const dy = toY - fromY;
   const d = Math.hypot(dx, dy);
   if (d > 10) {
-    input.moveX = dx / d;
-    input.moveY = dy / d;
+    let mx = dx / d;
+    let my = dy / d;
+    if (avoidObstacles) {
+      const steered = applyObstacleAvoidance(state, state.player, mx, my, false, 24);
+      const sLen = Math.hypot(steered.x, steered.y);
+      if (sLen > 1e-3) {
+        mx = steered.x / sLen;
+        my = steered.y / sLen;
+      }
+    }
+    input.moveX = mx;
+    input.moveY = my;
   }
 }
 
@@ -153,7 +172,7 @@ function buildBotInput(state: GameState): InputState {
         );
       });
       const shrine = uncaptured[0];
-      steerToward(input, state.player.x, state.player.y, shrine.x, shrine.y);
+      steerToward(state, input, state.player.x, state.player.y, shrine.x, shrine.y, true);
       return input;
     }
 
@@ -168,7 +187,7 @@ function buildBotInput(state: GameState): InputState {
       const nearest = pickups[0];
       const d = Math.hypot(nearest.x - state.player.x, nearest.y - state.player.y);
       if (d < 480) {
-        steerToward(input, state.player.x, state.player.y, nearest.x, nearest.y);
+        steerToward(state, input, state.player.x, state.player.y, nearest.x, nearest.y, true);
         return input;
       }
     }
@@ -179,7 +198,7 @@ function buildBotInput(state: GameState): InputState {
   }
 
   if (state.phase === 'DUSK') {
-    steerToward(input, state.player.x, state.player.y, 0, 95);
+    steerToward(state, input, state.player.x, state.player.y, 0, 95, true);
     if (state.rallyPoint) input.recallPressed = true;
     return input;
   }
@@ -217,9 +236,9 @@ function buildBotInput(state: GameState): InputState {
     } else {
       const fainted = state.companions.find((c) => c.fainted);
       if (fainted && closestPlayerDist > 85) {
-        steerToward(input, state.player.x, state.player.y, fainted.x, fainted.y);
+        steerToward(state, input, state.player.x, state.player.y, fainted.x, fainted.y, true);
       } else {
-        steerToward(input, state.player.x, state.player.y, 0, 85);
+        steerToward(state, input, state.player.x, state.player.y, 0, 85, true);
       }
     }
 

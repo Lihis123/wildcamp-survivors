@@ -6,6 +6,10 @@ import {
   defineRelic,
   defineSpecies,
   defineStatus,
+  getAllEnemies,
+  getAllRelics,
+  getAllSpecies,
+  getLoadedPackNames,
   restoreRegistrySnapshot,
   validateRegistry
 } from '../../content/index';
@@ -32,6 +36,18 @@ describe('content registry & limitless extensibility', () => {
     const res = validateRegistry();
     expect(res.ok).toBe(true);
     expect(res.errors).toEqual([]);
+  });
+
+  it('auto-loads content packs from src/content/packs/*.ts', () => {
+    expect(getLoadedPackNames().length).toBeGreaterThanOrEqual(1);
+    const speciesIds = new Set(getAllSpecies().map((s) => s.id));
+    expect(speciesIds.has('voltwisp')).toBe(true);
+    expect(speciesIds.has('terramaw')).toBe(true);
+    const enemyIds = new Set(getAllEnemies().map((e) => e.id));
+    expect(enemyIds.has('storm_wisp')).toBe(true);
+    const relicIds = new Set(getAllRelics().map((r) => r.id));
+    expect(relicIds.has('iron_bark')).toBe(true);
+    expect(validateRegistry().ok).toBe(true);
   });
 
   it('reports invalid cross-references and negative costs during validation', () => {

@@ -1,0 +1,226 @@
+import { computeCompanionStats, getSpeciesById } from '../companions';
+import { getElementMultiplier } from '../elements';
+import { emitGameEvent } from '../events';
+import { computeStat } from '../modifiers';
+import type { EnemyInstance, GameState, Pickup, Vec2 } from '../types';
+import { applyObstacleAvoidance, resolveCircleCollisions } from './collision';
+import { addFloatingText, executeCompanionAttack } from './combat';
+import type { SimulationSystem } from './types';
+
+export const COMPANION_PICKUP_ANCHOR_RADIUS = 240;
+export const COMPANION_PICKUP_SELF_RADIUS = 135;
+
+function assignCompanionPickupTargets(
+  state: GameState,
+  anchor: Vec2,
+  combatTargets: (EnemyInstance | null)[]
+): (Pickup | null)[] {
+  const activeCount = state.companions.length;
+  const pickupTargets: (Pickup | null)[] = new Array(activeCount).fill(null);
+
+  interface Pair {
+    compIdx: number;
+    pickupIdx: number;
+    dist: number;
+  }
+  const pairs: Pair[] = [];
+
+  for (let i = 0; i < activeCount; i++) {
+    const comp = state.companions[i];
+    if (comp.fainted || combatTargets[i] !== null) continue;
+    for (let j = 0; j < state.map.pickups.length; j++) {
+      const p = state.map.pickups[j];
+      if (p.collected) continue;
+      const dAnchor = Math.hypot(p.x - anchor.x, p.y - anchor.y);
+      const dComp = Math.hypot(p.x - comp.x, p.y - comp.y);
+      if (dAnchor <= COMPANION_PICKUP_ANCHOR_RADIUS || dComp <= COMPANION_PICKUP_SELF_RADIUS) {
+        pairs.push({ compIdx: i, pickupIdx: j, dist: dComp });
+      }
+    }
+  }
+
+  pairs.sort((a, b) => a.dist - b.dist);
+  const usedPickups = new Set<number>();
+  for (const pair of pairs) {
+    if (pickupTargets[pair.compIdx] !== null || usedPickups.has(pair.pickupIdx)) continue;
+    pickupTargets[pair.compIdx] = state.map.pickups[pair.pickupIdx];
+    usedPickups.add(pair.pickupIdx);
+  }
+
+  return pickupTargets;
+}
+
+export const companionSystem: SimulationSystem = {
+  name: 'companion',
+  phases: ['DAY', 'DUSK', 'NIGHT', 'DAWN'],
+  run(state, ctx) {
+    const { dt, mods, enemyGrid } = ctx;
+    const activeCount = state.companions.length;
+    const anchor: Vec2 = state.rallyPoint ?? { x: state.player.x, y: state.player.y };
+    const reviveRate = Math.max(0.1, computeStat(1, 'reviveSpeed', mods));
+
+    const combatTargets: (EnemyInstance | null)[] = new Array(activeCount).fill(null);
+    if (state.phase === 'NIGHT' && state.enemies.length > 0) {
+      const engageRadius = state.rallyPoint ? 340 : 410;
+      const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
+      for (let i = 0; i < activeCount; i++) {
+        const comp = state.companions[i];
+        if (comp.fainted) continue;
+        let bestScore = Infinity;
+        let bestTarget: EnemyInstance | null = null;
+        for (const e of nearby) {
+          if (e.hp <= 0) continue;
+          const dAnchor = Math.hypot(e.x - anchor.x, e.y - anchor.y);
+          if (dAnchor > engageRadius) continue;
+          const mult = getElementMultiplier(comp.element, e.element);
+          const typeBias = mult > 1.1 ? 0.72 : mult < 0.9 ? 1.25 : 1.0;
+          const dCamp = Math.hypot(e.x, e.y);
+          const campUrgency = dCamp < 240 ? 0.78 : 1.0;
+          const score = dAnchor * typeBias * campUrgency;
+          if (score < bestScore) {
+            bestScore = score;
+            bestTarget = e;
+          }
+        }
+        combatTargets[i] = bestTarget;
+      }
+    }
+
+    const pickupTargets = assignCompanionPickupTargets(state, anchor, combatTargets);
+
+    for (let i = 0; i < activeCount; i++) {
+      const comp = state.companions[i];
+      const species = getSpeciesById(comp.speciesId);
+      const stats = computeCompanionStats(species, comp.level);
+      const modCtx = {
+        element: comp.element,
+        role: comp.role,
+        speciesId: comp.speciesId,
+        tags: species.tags
+      };
+
+      if (comp.hitFlash > 0) comp.hitFlash = Math.max(0, comp.hitFlash - dt);
+      if (comp.attackAnim > 0) comp.attackAnim = Math.max(0, comp.attackAnim - dt);
+      if (comp.attackCooldown > 0) comp.attackCooldown = Math.max(0, comp.attackCooldown - dt);
+
+      if (comp.fainted) {
+        if (Math.hypot(state.player.x - comp.x, state.player.y - comp.y) < 64) {
+          comp.reviveTimer += dt * reviveRate;
+          if (comp.reviveTimer >= 1.8) {
+            comp.fainted = false;
+            comp.reviveTimer = 0;
+            comp.hp = Math.round(comp.maxHp * 0.55);
+            addFloatingText(
+              state,
+              'REVIVED!',
+              comp.x,
+              comp.y,
+              comp.height + 16,
+              '#9effa8',
+              1.1,
+              1.0,
+              { priority: 'high' }
+            );
+            emitGameEvent(state, 'onRevive', { companion: comp, method: 'trainer' });
+          }
+        } else {
+          comp.reviveTimer = Math.max(0, comp.reviveTimer - dt * 0.4);
+        }
+        continue;
+      }
+
+      const slotAngle = (i / Math.max(1, activeCount)) * Math.PI * 2 + 0.6;
+      const slotDist = state.rallyPoint ? 44 : 58;
+      const homeX = anchor.x + Math.cos(slotAngle) * slotDist;
+      const homeY = anchor.y + Math.sin(slotAngle) * slotDist;
+
+      const target = combatTargets[i];
+      const pickupTarget = pickupTargets[i];
+
+      comp.targetId = target ? target.id : null;
+      let moveX = 0;
+      let moveY = 0;
+      const moveSpeed = Math.max(40, computeStat(stats.moveSpeed, 'moveSpeed', mods, modCtx));
+      const effectiveRange = Math.max(40, computeStat(stats.range, 'range', mods, modCtx));
+
+      if (target) {
+        const dx = target.x - comp.x;
+        const dy = target.y - comp.y;
+        const dist = Math.hypot(dx, dy);
+        const isRanged = species.range > 140;
+
+        if (dist <= effectiveRange + target.radius) {
+          if (comp.attackCooldown <= 0) {
+            executeCompanionAttack(state, comp, target, mods, enemyGrid);
+          }
+          if (isRanged && dist < 95 && dist > 1) {
+            moveX = (-dx / dist) * 0.75;
+            moveY = (-dy / dist) * 0.75;
+          }
+        } else if (dist > 1) {
+          moveX = dx / dist;
+          moveY = dy / dist;
+        }
+      } else if (pickupTarget) {
+        const dx = pickupTarget.x - comp.x;
+        const dy = pickupTarget.y - comp.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1) {
+          const steered = applyObstacleAvoidance(
+            state,
+            comp,
+            dx / dist,
+            dy / dist,
+            species.hoverZ > 0
+          );
+          moveX = steered.x;
+          moveY = steered.y;
+        }
+      } else {
+        const dx = homeX - comp.x;
+        const dy = homeY - comp.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 14) {
+          const pull = Math.min(1, dist / 60);
+          moveX = (dx / dist) * pull;
+          moveY = (dy / dist) * pull;
+        }
+      }
+
+      for (let j = 0; j < activeCount; j++) {
+        if (i === j || state.companions[j].fainted) continue;
+        const other = state.companions[j];
+        const sdx = comp.x - other.x;
+        const sdy = comp.y - other.y;
+        const sDist = Math.hypot(sdx, sdy);
+        const minSep = comp.radius + other.radius + 8;
+        if (sDist < minSep && sDist > 1e-3) {
+          const push = (minSep - sDist) / minSep;
+          moveX += (sdx / sDist) * push * 1.4;
+          moveY += (sdy / sDist) * push * 1.4;
+        }
+      }
+
+      const mLen = Math.hypot(moveX, moveY);
+      if (mLen > 0.05) {
+        const norm = mLen > 1 ? 1 / mLen : 1;
+        comp.vx = moveX * norm * moveSpeed;
+        comp.vy = moveY * norm * moveSpeed;
+        comp.x += comp.vx * dt;
+        comp.y += comp.vy * dt;
+        comp.facing = Math.atan2(comp.vy, comp.vx);
+        comp.walkPhase += dt * 11;
+      } else {
+        comp.vx = 0;
+        comp.vy = 0;
+      }
+
+      comp.z =
+        species.hoverZ > 0
+          ? species.hoverZ + Math.sin(state.time * 5 + i) * 4
+          : Math.abs(Math.sin(comp.walkPhase)) * (mLen > 0.15 ? 5 : 0);
+
+      resolveCircleCollisions(state, comp, comp.radius, species.hoverZ > 0);
+    }
+  }
+};
