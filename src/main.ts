@@ -1,0 +1,179 @@
+import {
+  FIXED_DT,
+  buyCampUpgrade,
+  createNewGame,
+  pickDraftCard,
+  repairCamp,
+  startRun,
+  stepSimulation
+} from './engine/simulation';
+import type { GamePhase } from './engine/types';
+import { InputManager } from './input/inputManager';
+import { Renderer } from './render/renderer';
+import './styles.css';
+import { DialogsController } from './ui/dialogs';
+import { HudController } from './ui/hud';
+
+const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+const renderer = new Renderer(canvas);
+let state = createNewGame();
+let paused = false;
+let lastObservedPhase: GamePhase = state.phase;
+
+const dialogs = new DialogsController({
+  onStartNewRun: () => {
+    paused = false;
+    input.reset();
+    startRun(state);
+    syncPhaseDialogs();
+  },
+  onPickCard: (cardId) => {
+    paused = false;
+    input.reset();
+    pickDraftCard(state, cardId);
+    syncPhaseDialogs();
+  },
+  onBuyCampUpgrade: (id) => {
+    if (buyCampUpgrade(state, id)) {
+      dialogs.refreshCamp(state);
+      hud.update(state);
+    }
+  },
+  onRepairCamp: () => {
+    if (repairCamp(state)) {
+      dialogs.refreshCamp(state);
+      hud.update(state);
+    }
+  },
+  onCloseCamp: () => {
+    input.reset();
+  },
+  onResume: () => {
+    paused = false;
+    input.reset();
+  },
+  onRestart: () => {
+    state = createNewGame();
+    paused = false;
+    input.reset();
+    startRun(state);
+    syncPhaseDialogs();
+  }
+});
+
+const input = new InputManager(canvas, renderer.camera, renderer.viewport, {
+  onTogglePause: () => {
+    if (dialogs.isDraftOpen) return;
+    if (dialogs.isCampOpen) {
+      dialogs.closeCamp();
+      return;
+    }
+    if (
+      state.phase === 'TITLE' ||
+      state.phase === 'MORNING_DRAFT' ||
+      state.phase === 'GAME_OVER'
+    ) {
+      return;
+    }
+    if (dialogs.isPauseOpen) {
+      dialogs.closePause();
+    } else {
+      paused = true;
+      input.reset();
+      dialogs.showPause();
+    }
+  },
+  onToggleCampModal: () => {
+    if (state.phase !== 'DAY' || dialogs.isPauseOpen || dialogs.isDraftOpen) return;
+    if (dialogs.isCampOpen) {
+      dialogs.closeCamp();
+    } else {
+      input.reset();
+      dialogs.showCamp(state);
+    }
+  },
+  onDraftHotkey: (index) => {
+    if (dialogs.isDraftOpen) {
+      dialogs.pickDraftByIndex(index);
+    }
+  }
+});
+
+const hud = new HudController({
+  onOpenCamp: () => {
+    if (state.phase === 'DAY' && !dialogs.isPauseOpen) {
+      input.reset();
+      dialogs.showCamp(state);
+    }
+  },
+  onStartNight: () => input.triggerStartNight(),
+  onPause: () => {
+    if (state.phase === 'DAY' || state.phase === 'DUSK' || state.phase === 'NIGHT' || state.phase === 'DAWN') {
+      paused = true;
+      input.reset();
+      dialogs.showPause();
+    }
+  },
+  onRecall: () => input.triggerRecall(),
+  onBurst: () => input.triggerBurst()
+});
+
+function syncPhaseDialogs(): void {
+  if (state.phase === lastObservedPhase) return;
+  lastObservedPhase = state.phase;
+  input.reset();
+
+  if (state.phase !== 'DAY' && dialogs.isCampOpen) {
+    dialogs.closeCamp();
+  }
+  if (state.phase === 'MORNING_DRAFT') {
+    paused = false;
+    dialogs.showDraft(state);
+  } else if (state.phase === 'GAME_OVER') {
+    paused = false;
+    dialogs.showGameOver(state);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (
+    document.visibilityState === 'hidden' &&
+    !paused &&
+    (state.phase === 'DAY' || state.phase === 'DUSK' || state.phase === 'NIGHT' || state.phase === 'DAWN')
+  ) {
+    paused = true;
+    input.reset();
+    dialogs.showPause();
+  }
+});
+
+// Show initial title modal
+dialogs.showTitle();
+
+let lastTime = performance.now();
+let accumulator = 0;
+
+function frame(now: number): void {
+  const rawDt = (now - lastTime) / 1000;
+  lastTime = now;
+  const clampedDt = Math.min(0.05, Math.max(0, rawDt));
+
+  if (!paused && !dialogs.isPauseOpen && !dialogs.isCampOpen) {
+    accumulator += clampedDt;
+    while (accumulator >= FIXED_DT) {
+      const inp = input.consumeInput();
+      stepSimulation(state, inp, FIXED_DT);
+      accumulator -= FIXED_DT;
+      syncPhaseDialogs();
+    }
+  } else {
+    // Advance ambient time slightly so campfire keeps breathing behind pause
+    state.time += clampedDt * 0.15;
+  }
+
+  renderer.render(state, clampedDt, input.getJoystickVisual());
+  hud.update(state);
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);

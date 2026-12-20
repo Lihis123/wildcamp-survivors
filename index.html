@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#121722" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Wildcamp Survivors</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Wildcamp Survivors game battlefield"></canvas>
+
+      <header id="hud" class="hud" hidden>
+        <div class="hud-top">
+          <div class="hud-cluster hud-bars">
+            <div class="stat-pill" aria-label="Player health">
+              <span class="stat-label">TRAINER</span>
+              <div class="bar-track">
+                <div id="hud-player-bar" class="bar-fill bar-player"></div>
+              </div>
+              <span id="hud-player-text" class="stat-value">100/100</span>
+            </div>
+            <div class="stat-pill" aria-label="Main camp health">
+              <span id="hud-camp-label" class="stat-label">CAMP Lv.1</span>
+              <div class="bar-track">
+                <div id="hud-camp-bar" class="bar-fill bar-camp"></div>
+                <div id="hud-camp-shield" class="bar-fill bar-shield"></div>
+              </div>
+              <span id="hud-camp-text" class="stat-value">250/250</span>
+            </div>
+            <div class="resource-strip" aria-label="Camp resources">
+              <span class="res-pill res-timber">Timber <strong id="hud-timber">15</strong></span>
+              <span class="res-pill res-essence">Essence <strong id="hud-essence">10</strong></span>
+            </div>
+          </div>
+
+          <div class="hud-cluster hud-center">
+            <div class="phase-pill">
+              <span id="hud-phase-badge" class="phase-badge">DAY 1</span>
+              <span id="hud-phase-timer" class="phase-timer">0:35</span>
+            </div>
+            <span id="hud-biome" class="biome-label">Whispering Woodland</span>
+          </div>
+
+          <div class="hud-cluster hud-right">
+            <button
+              id="btn-camp-upgrades"
+              type="button"
+              class="btn-pill btn-camp"
+              hidden
+            >
+              Camp <span class="kbd-hint">C</span>
+              <span id="hud-camp-badge" class="badge-dot" aria-hidden="true" hidden></span>
+            </button>
+            <button
+              id="btn-start-night"
+              type="button"
+              class="btn-pill btn-night"
+              hidden
+            >
+              Start Night <span class="kbd-hint">N</span>
+            </button>
+            <button
+              id="btn-pause"
+              type="button"
+              class="icon-button btn-hud"
+              aria-label="Pause game"
+            >
+              <span aria-hidden="true">II</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="hud-boss" class="boss-wrap" hidden>
+          <span id="hud-boss-name" class="boss-name">Boss</span>
+          <div class="bar-track bar-boss-track">
+            <div id="hud-boss-bar" class="bar-fill bar-boss"></div>
+          </div>
+        </div>
+
+        <div id="hud-buffs" class="buff-row" aria-live="polite"></div>
+
+        <div class="hud-bottom">
+          <div id="hud-party" class="party-strip" aria-label="Companion squad"></div>
+
+          <div class="command-cluster">
+            <button id="btn-recall" type="button" class="cmd-btn cmd-recall" aria-label="Recall companions to trainer">
+              <span class="cmd-title">RECALL</span>
+              <span class="cmd-sub">Key R</span>
+            </button>
+            <button id="btn-burst" type="button" class="cmd-btn cmd-burst" aria-label="Trigger Synergy Burst">
+              <span id="hud-burst-fill" class="cmd-fill"></span>
+              <span class="cmd-title">BURST</span>
+              <span id="hud-burst-text" class="cmd-sub">0%</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <dialog id="dialog-title" class="modal modal-title" aria-labelledby="title-heading">
+        <div class="modal-inner">
+          <p class="eyebrow">2.5D Companion Survival Prototype</p>
+          <h1 id="title-heading">Wildcamp Survivors</h1>
+          <p class="lead">
+            Draft elemental companions each morning, explore a newly generated map by day to reinforce your persistent camp and capture shrines, then survive escalating waves each night.
+          </p>
+          <ul class="feature-list">
+            <li><strong>Controls (PC):</strong> WASD / Arrows to move · Click to Rally · R Recall · Space/E Burst · C Camp · N Start Night</li>
+            <li><strong>Controls (Touch):</strong> Left-side drag to move · Tap battlefield to Rally · Right buttons for Recall &amp; Burst</li>
+            <li><strong>Rules:</strong> Protect both Trainer HP and Camp HP. Duplicate cards upgrade companions and evolve them at Lv.3 &amp; Lv.5.</li>
+          </ul>
+          <div class="modal-actions">
+            <button id="btn-new-run" type="button" class="btn-primary" autofocus>Start New Run</button>
+          </div>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-draft" class="modal modal-draft" closedby="none" aria-labelledby="draft-heading">
+        <div class="modal-inner">
+          <p id="draft-eyebrow" class="eyebrow">Morning · Day 1</p>
+          <h1 id="draft-heading">Choose 1 Companion Card</h1>
+          <p id="draft-subtitle" class="lead">
+            Pick a new ally or upgrade an existing companion. Keys 1, 2, or 3 also select.
+          </p>
+          <div class="draft-grid-wrap">
+            <div id="draft-cards" class="draft-grid"></div>
+          </div>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-camp" class="modal modal-camp" aria-labelledby="camp-heading">
+        <div class="modal-inner">
+          <div class="camp-header">
+            <div>
+              <p id="camp-eyebrow" class="eyebrow">Persistent Main Camp · Lv.1</p>
+              <h1 id="camp-heading">Camp Upgrades</h1>
+            </div>
+            <div class="camp-res-summary">
+              <span class="res-pill res-timber">Timber <strong id="camp-modal-timber">0</strong></span>
+              <span class="res-pill res-essence">Essence <strong id="camp-modal-essence">0</strong></span>
+            </div>
+          </div>
+
+          <div class="camp-repair-bar">
+            <div class="camp-repair-info">
+              <strong id="camp-modal-hp">Camp HP: 250 / 250</strong>
+              <span class="small-copy">Spend Timber to repair damaged Camp HP anytime during Day.</span>
+            </div>
+            <button id="btn-camp-repair" type="button" class="btn-secondary">
+              Repair +65 HP (10 Timber)
+            </button>
+          </div>
+
+          <div class="camp-grid-wrap">
+            <div id="camp-upgrade-grid" class="camp-grid"></div>
+          </div>
+
+          <form method="dialog" class="modal-actions">
+            <button value="close" class="btn-primary" autofocus>Back to Day</button>
+          </form>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-pause" class="modal modal-pause" aria-labelledby="pause-heading">
+        <div class="modal-inner">
+          <h1 id="pause-heading">Paused</h1>
+          <section class="pause-section">
+            <h2>Elemental Matchups (1.5× / 0.65×)</h2>
+            <div class="type-chart">
+              <div class="type-row"><span class="el-chip el-fire">Fire</span> beats Grass · weak to Water, Earth</div>
+              <div class="type-row"><span class="el-chip el-water">Water</span> beats Fire, Earth · weak to Grass, Electric</div>
+              <div class="type-row"><span class="el-chip el-grass">Grass</span> beats Water, Earth · weak to Fire</div>
+              <div class="type-row"><span class="el-chip el-electric">Electric</span> beats Water · weak to Earth, Grass</div>
+              <div class="type-row"><span class="el-chip el-earth">Earth</span> beats Fire, Electric · weak to Water, Grass</div>
+            </div>
+          </section>
+          <section class="pause-section">
+            <h2>Controls</h2>
+            <p class="small-copy">
+              Move with WASD/Arrows or left-screen touch drag. Click or tap the battlefield to drop a Rally Beacon. Use <strong>Recall (R)</strong> to bring companions back and <strong>Burst (Space/E)</strong> when charged to fire all ultimates.
+            </p>
+          </section>
+          <form method="dialog" class="modal-actions">
+            <button value="resume" class="btn-primary" autofocus>Resume</button>
+            <button value="restart" class="btn-secondary">Restart Run</button>
+          </form>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-gameover" class="modal modal-gameover" closedby="none" aria-labelledby="gameover-heading">
+        <div class="modal-inner">
+          <p class="eyebrow">Run Ended</p>
+          <h1 id="gameover-heading">Camp Overrun</h1>
+          <p id="gameover-reason" class="lead"></p>
+          <dl class="stats-grid">
+            <div><dt>Nights Survived</dt><dd id="stat-nights">0</dd></div>
+            <div><dt>Enemies Defeated</dt><dd id="stat-kills">0</dd></div>
+            <div><dt>Cards Picked</dt><dd id="stat-cards">0</dd></div>
+            <div><dt>Evolutions</dt><dd id="stat-evolutions">0</dd></div>
+            <div><dt>Camp Level</dt><dd id="stat-camp-level">1</dd></div>
+            <div><dt>Run Seed</dt><dd id="stat-seed">0</dd></div>
+          </dl>
+          <div id="gameover-roster" class="roster-list"></div>
+          <form method="dialog" class="modal-actions">
+            <button value="restart" class="btn-primary" autofocus>Play Again</button>
+          </form>
+        </div>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

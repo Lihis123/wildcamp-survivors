@@ -1,0 +1,559 @@
+import { hasAnyAffordableCampAction } from '../engine/camp';
+import { ELEMENT_INFO } from '../engine/elements';
+import type { GameState } from '../engine/types';
+import {
+  GROUND_TILT,
+  createCamera,
+  updateCamera,
+  worldToScreen,
+  type Camera,
+  type Viewport
+} from './projection';
+import {
+  BIOME_PALETTES,
+  drawCampStructure25D,
+  drawCompanion25D,
+  drawEffect,
+  drawEnemy25D,
+  drawGroundShadow,
+  drawGroundZone,
+  drawObstacle25D,
+  drawPickup25D,
+  drawPlayer25D,
+  drawPond,
+  drawPortal,
+  drawProjectile,
+  drawShrine25D
+} from './sprites';
+
+export interface JoystickVisual {
+  active: boolean;
+  originX: number;
+  originY: number;
+  currentX: number;
+  currentY: number;
+}
+
+interface DrawableItem {
+  sortY: number;
+  draw: () => void;
+}
+
+export class Renderer {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  readonly camera: Camera;
+  readonly viewport: Viewport;
+  private lightCanvas: HTMLCanvasElement;
+  private lightCtx: CanvasRenderingContext2D;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Could not acquire 2D canvas context.');
+    }
+    this.ctx = ctx;
+    this.camera = createCamera();
+    this.viewport = { width: 1280, height: 720 };
+
+    this.lightCanvas = document.createElement('canvas');
+    const lCtx = this.lightCanvas.getContext('2d');
+    if (!lCtx) {
+      throw new Error('Could not acquire lighting canvas context.');
+    }
+    this.lightCtx = lCtx;
+  }
+
+  resize(): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width));
+    const height = Math.max(1, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.viewport.width = width;
+    this.viewport.height = height;
+
+    if (this.canvas.width !== Math.round(width * dpr) || this.canvas.height !== Math.round(height * dpr)) {
+      this.canvas.width = Math.round(width * dpr);
+      this.canvas.height = Math.round(height * dpr);
+    }
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Lightmap runs at half resolution for fast mobile performance
+    const lw = Math.max(1, Math.round(width * 0.5));
+    const lh = Math.max(1, Math.round(height * 0.5));
+    if (this.lightCanvas.width !== lw || this.lightCanvas.height !== lh) {
+      this.lightCanvas.width = lw;
+      this.lightCanvas.height = lh;
+    }
+  }
+
+  render(state: GameState, dt: number, joystick: JoystickVisual): void {
+    this.resize();
+    updateCamera(this.camera, state, this.viewport, dt);
+
+    const ctx = this.ctx;
+    const cam = this.camera;
+    const vp = this.viewport;
+    const zoom = cam.zoom;
+    const palette = BIOME_PALETTES[state.map.biome];
+
+    // 1. Background fill & world ground ellipse
+    ctx.fillStyle = palette.outer;
+    ctx.fillRect(0, 0, vp.width, vp.height);
+
+    const center = worldToScreen(0, 0, 0, cam, vp);
+    const wrx = state.map.worldRadius * zoom;
+    const wry = wrx * GROUND_TILT;
+
+    ctx.fillStyle = palette.base;
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Organic ground patches
+    for (const gp of state.map.groundPatches) {
+      const p = worldToScreen(gp.x, gp.y, 0, cam, vp);
+      ctx.save();
+      ctx.fillStyle = gp.shade >= 0 ? palette.patchLight : palette.patchDark;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, gp.rx * zoom, gp.ry * GROUND_TILT * zoom, gp.angle, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Winding dirt roads from camp to portals
+    ctx.save();
+    ctx.strokeStyle = palette.road;
+    ctx.globalAlpha = 0.58;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(10, 48 * zoom);
+    for (const road of state.map.roads) {
+      if (road.length < 2) continue;
+      ctx.beginPath();
+      const first = worldToScreen(road[0].x, road[0].y, 0, cam, vp);
+      ctx.moveTo(first.x, first.y);
+      for (let i = 1; i < road.length; i++) {
+        const pt = worldToScreen(road[i].x, road[i].y, 0, cam, vp);
+        ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Persistent Main Camp clearing ring
+    ctx.save();
+    ctx.fillStyle = 'rgba(164, 134, 92, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, state.camp.safeRadius * 0.88 * zoom, state.camp.safeRadius * 0.88 * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 224, 150, 0.25)';
+    ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
+    ctx.setLineDash([8 * zoom, 8 * zoom]);
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, state.camp.safeRadius * zoom, state.camp.safeRadius * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle pulsing gold beacon around campfire when an upgrade/repair is affordable during Day
+    if (state.phase === 'DAY' && hasAnyAffordableCampAction(state.camp, state.resources)) {
+      const pulse = 1 + Math.sin(state.time * 4) * 0.08;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 214, 102, 0.65)';
+      ctx.lineWidth = Math.max(2, 3.2 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, 76 * pulse * zoom, 76 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // World border ring
+    ctx.strokeStyle = 'rgba(18, 22, 20, 0.65)';
+    ctx.lineWidth = Math.max(4, 10 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 2. Ground-plane ponds, zones, portals, rally zone, charger telegraphs
+    for (const obs of state.map.obstacles) {
+      if (obs.kind !== 'pond') continue;
+      const sp = worldToScreen(obs.x, obs.y, 0, cam, vp);
+      if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -120 || sp.y > vp.height + 120) continue;
+      drawPond(ctx, sp.x, sp.y, obs, zoom, palette, state.time);
+    }
+
+    for (const z of state.zones) {
+      const sp = worldToScreen(z.x, z.y, 0, cam, vp);
+      drawGroundZone(ctx, sp.x, sp.y, z, zoom);
+    }
+
+    for (const portal of state.map.portals) {
+      const sp = worldToScreen(portal.x, portal.y, 0, cam, vp);
+      if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -120 || sp.y > vp.height + 120) continue;
+      drawPortal(ctx, sp.x, sp.y, portal, zoom, state.time);
+    }
+
+    if (state.rallyPoint) {
+      const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
+      const pulse = 1 + Math.sin(state.time * 6) * 0.08;
+      ctx.save();
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = Math.max(2, 2.8 * zoom);
+      ctx.setLineDash([6 * zoom, 5 * zoom]);
+      ctx.beginPath();
+      ctx.ellipse(rp.x, rp.y, 48 * pulse * zoom, 48 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Charger telegraph lines
+    for (const e of state.enemies) {
+      if (!e.chargeDir) continue;
+      const a = worldToScreen(e.x, e.y, 0, cam, vp);
+      const b = worldToScreen(e.x + e.chargeDir.x * 110, e.y + e.chargeDir.y * 110, 0, cam, vp);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 90, 70, 0.65)';
+      ctx.lineWidth = Math.max(4, 14 * zoom);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Ground shadows
+    for (const obs of state.map.obstacles) {
+      if (obs.kind === 'pond') continue;
+      const sp = worldToScreen(obs.x, obs.y, 0, cam, vp);
+      if (sp.x < -140 || sp.x > vp.width + 140 || sp.y < -140 || sp.y > vp.height + 140) continue;
+      drawGroundShadow(ctx, sp.x, sp.y, obs.radius * 1.35, 0, zoom, 0.28);
+    }
+    for (const st of state.camp.structures) {
+      const sp = worldToScreen(st.x, st.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, st.radius * 1.25, 0, zoom, 0.3);
+    }
+    for (const p of state.map.pickups) {
+      if (p.collected) continue;
+      const sp = worldToScreen(p.x, p.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, 14, 10, zoom, 0.32);
+    }
+    {
+      const sp = worldToScreen(state.player.x, state.player.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, state.player.radius * 1.15, state.player.z, zoom, 0.38);
+    }
+    for (const c of state.companions) {
+      const sp = worldToScreen(c.x, c.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, c.radius * 1.1, c.z, zoom, c.fainted ? 0.18 : 0.34);
+    }
+    for (const e of state.enemies) {
+      const sp = worldToScreen(e.x, e.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, e.radius * 1.1, e.z, zoom, 0.34);
+    }
+    for (const pr of state.projectiles) {
+      const sp = worldToScreen(pr.x, pr.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, pr.radius * 0.9, pr.z, zoom, 0.24);
+    }
+
+    // 4. Y-Sorted 2.5D upright draw queue
+    const drawQueue: DrawableItem[] = [];
+
+    for (const obs of state.map.obstacles) {
+      if (obs.kind === 'pond') continue;
+      const sp = worldToScreen(obs.x, obs.y, 0, cam, vp);
+      if (sp.x < -160 || sp.x > vp.width + 160 || sp.y < -180 || sp.y > vp.height + 200) continue;
+      // Fade obstacle slightly if trainer stands directly behind its tall silhouette
+      const behindObs =
+        state.player.y < obs.y &&
+        state.player.y > obs.y - obs.height * 1.35 &&
+        Math.abs(state.player.x - obs.x) < obs.radius * 1.5;
+      drawQueue.push({
+        sortY: obs.y,
+        draw: () => drawObstacle25D(ctx, sp.x, sp.y, obs, zoom, palette, behindObs ? 0.52 : 1)
+      });
+    }
+
+    for (const st of state.camp.structures) {
+      const sp = worldToScreen(st.x, st.y, 0, cam, vp);
+      drawQueue.push({
+        sortY: st.y,
+        draw: () => drawCampStructure25D(ctx, sp.x, sp.y, st, state.camp, zoom, state.time)
+      });
+    }
+
+    for (const shrine of state.map.shrines) {
+      const sp = worldToScreen(shrine.x, shrine.y, 0, cam, vp);
+      if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -140 || sp.y > vp.height + 140) continue;
+      drawQueue.push({
+        sortY: shrine.y,
+        draw: () => drawShrine25D(ctx, sp.x, sp.y, shrine, zoom, state.time)
+      });
+    }
+
+    for (const p of state.map.pickups) {
+      if (p.collected) continue;
+      const sp = worldToScreen(p.x, p.y, 0, cam, vp);
+      drawQueue.push({
+        sortY: p.y,
+        draw: () => drawPickup25D(ctx, sp.x, sp.y, p, zoom)
+      });
+    }
+
+    if (state.rallyPoint) {
+      const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
+      const rPoint = state.rallyPoint;
+      drawQueue.push({
+        sortY: rPoint.y,
+        draw: () => {
+          ctx.save();
+          ctx.strokeStyle = '#6b4e16';
+          ctx.lineWidth = Math.max(2, 3 * zoom);
+          ctx.beginPath();
+          ctx.moveTo(rp.x, rp.y);
+          ctx.lineTo(rp.x, rp.y - 36 * zoom);
+          ctx.stroke();
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.moveTo(rp.x, rp.y - 36 * zoom);
+          ctx.lineTo(rp.x + 18 * zoom, rp.y - 29 * zoom);
+          ctx.lineTo(rp.x, rp.y - 22 * zoom);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      });
+    }
+
+    drawQueue.push({
+      sortY: state.player.y,
+      draw: () => {
+        const sp = worldToScreen(state.player.x, state.player.y, state.player.z, cam, vp);
+        drawPlayer25D(ctx, sp.x, sp.y, state.player, zoom);
+      }
+    });
+
+    for (const c of state.companions) {
+      drawQueue.push({
+        sortY: c.y,
+        draw: () => {
+          const sp = worldToScreen(c.x, c.y, c.z, cam, vp);
+          drawCompanion25D(ctx, sp.x, sp.y, c, zoom, state.time);
+        }
+      });
+    }
+
+    for (const e of state.enemies) {
+      const sp = worldToScreen(e.x, e.y, e.z, cam, vp);
+      if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -160 || sp.y > vp.height + 120) continue;
+      drawQueue.push({
+        sortY: e.y,
+        draw: () => drawEnemy25D(ctx, sp.x, sp.y, e, zoom)
+      });
+    }
+
+    for (const pr of state.projectiles) {
+      drawQueue.push({
+        sortY: pr.y,
+        draw: () => {
+          const sp = worldToScreen(pr.x, pr.y, pr.z, cam, vp);
+          drawProjectile(ctx, sp.x, sp.y, pr, zoom);
+        }
+      });
+    }
+
+    drawQueue.sort((a, b) => a.sortY - b.sortY);
+    for (const item of drawQueue) item.draw();
+
+    // 5. Atmospheric Dusk/Night lighting cutout pass (Don't Starve mood)
+    const darkness = this.computeDarkness(state);
+    if (darkness > 0.01) {
+      this.renderLightingOverlay(state, darkness);
+    }
+
+    // 6. Combat visual effects & floating damage numbers (above darkness so combat pops)
+    for (const fx of state.effects) {
+      const sp = worldToScreen(fx.x, fx.y, fx.z, cam, vp);
+      if (fx.targetX !== undefined && fx.targetY !== undefined) {
+        const tp = worldToScreen(fx.targetX, fx.targetY, 16, cam, vp);
+        drawEffect(ctx, sp.x, sp.y, fx, zoom, tp.x, tp.y);
+      } else {
+        drawEffect(ctx, sp.x, sp.y, fx, zoom);
+      }
+    }
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const ft of state.floatingTexts) {
+      const sp = worldToScreen(ft.x, ft.y, ft.z, cam, vp);
+      const alpha = Math.max(0, Math.min(1, ft.life / Math.min(0.4, ft.maxLife)));
+      ctx.globalAlpha = alpha;
+      const size = Math.round(14 * ft.scale * Math.max(0.85, zoom));
+      ctx.font = `800 ${size}px system-ui, -apple-system, sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(10, 12, 18, 0.85)';
+      ctx.strokeText(ft.text, sp.x, sp.y);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, sp.x, sp.y);
+    }
+    ctx.restore();
+
+    // 7. Offscreen edge pointers (Camp during Day when far, Active Portals during Dusk/Night, Boss)
+    if (state.phase === 'DAY' && Math.hypot(state.player.x, state.player.y) > 420) {
+      this.drawEdgePointer(0, 0, '#ffd166', 'CAMP');
+    }
+    if (state.phase === 'DAY') {
+      for (const s of state.map.shrines) {
+        if (s.captured) continue;
+        this.drawEdgePointer(s.x, s.y, ELEMENT_INFO[s.element].light, 'SHRINE');
+      }
+    } else if (state.phase === 'DUSK' || state.phase === 'NIGHT') {
+      for (const p of state.map.portals) {
+        if (!p.active) continue;
+        this.drawEdgePointer(p.x, p.y, ELEMENT_INFO[p.elements[0] ?? 'neutral'].color, '');
+      }
+      const boss = state.enemies.find((e) => e.isBoss);
+      if (boss) {
+        this.drawEdgePointer(boss.x, boss.y, '#ff5f6d', 'BOSS');
+      }
+    }
+
+    // 8. Touch virtual joystick visual overlay
+    if (joystick.active) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillStyle = 'rgba(18, 24, 34, 0.28)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(joystick.originX, joystick.originY, 52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 224, 130, 0.85)';
+      ctx.beginPath();
+      ctx.arc(joystick.currentX, joystick.currentY, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private computeDarkness(state: GameState): number {
+    if (state.phase === 'NIGHT') return 0.52;
+    if (state.phase === 'DUSK') {
+      const t = 1 - Math.max(0, state.phaseTimer / Math.max(0.01, state.phaseDuration));
+      return t * 0.52;
+    }
+    if (state.phase === 'DAWN') {
+      const t = Math.max(0, state.phaseTimer / Math.max(0.01, state.phaseDuration));
+      return t * 0.45;
+    }
+    return 0;
+  }
+
+  private renderLightingOverlay(state: GameState, darkness: number): void {
+    const lCtx = this.lightCtx;
+    const lw = this.lightCanvas.width;
+    const lh = this.lightCanvas.height;
+    const sxScale = lw / this.viewport.width;
+    const syScale = lh / this.viewport.height;
+    const zoom = this.camera.zoom;
+
+    lCtx.globalCompositeOperation = 'source-over';
+    lCtx.clearRect(0, 0, lw, lh);
+    lCtx.fillStyle = `rgba(10, 14, 30, ${darkness})`;
+    lCtx.fillRect(0, 0, lw, lh);
+
+    lCtx.globalCompositeOperation = 'destination-out';
+    const punchLight = (wx: number, wy: number, wz: number, radius: number, strength = 1) => {
+      const sp = worldToScreen(wx, wy, wz, this.camera, this.viewport);
+      const lx = sp.x * sxScale;
+      const ly = sp.y * syScale;
+      const lr = radius * zoom * sxScale;
+      if (lx + lr < 0 || lx - lr > lw || ly + lr < 0 || ly - lr > lh) return;
+      const grad = lCtx.createRadialGradient(lx, ly, lr * 0.1, lx, ly, lr);
+      grad.addColorStop(0, `rgba(0,0,0,${strength})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      lCtx.fillStyle = grad;
+      lCtx.beginPath();
+      lCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+      lCtx.fill();
+    };
+
+    // Campfire warm glow (scales with Hearth upgrade) + lanterns + watchtowers + totem
+    const flicker = Math.sin(state.time * 8) * 14;
+    punchLight(0, 0, 20, 320 + state.camp.upgrades.hearth * 48 + flicker, 1);
+    for (const st of state.camp.structures) {
+      if (st.kind === 'lantern') {
+        punchLight(st.x, st.y, 44, 155, 0.85);
+      } else if (st.kind === 'watchtower') {
+        punchLight(st.x, st.y, st.height - 6, 135, 0.88);
+      } else if (st.kind === 'totem') {
+        punchLight(st.x, st.y, st.height - 10, 115, 0.78);
+      }
+    }
+
+    // Trainer & companions
+    punchLight(state.player.x, state.player.y, 18, 210, 0.95);
+    for (const c of state.companions) {
+      if (c.fainted) continue;
+      punchLight(c.x, c.y, 16, c.element === 'fire' || c.element === 'electric' ? 155 : 110, 0.82);
+    }
+
+    // Fire / electric projectiles
+    for (const p of state.projectiles) {
+      if (p.element === 'fire' || p.element === 'electric') {
+        punchLight(p.x, p.y, p.z, 70, 0.65);
+      }
+    }
+
+    // Draw lightmap onto main canvas
+    this.ctx.drawImage(this.lightCanvas, 0, 0, this.viewport.width, this.viewport.height);
+  }
+
+  private drawEdgePointer(wx: number, wy: number, color: string, label: string): void {
+    const vp = this.viewport;
+    const sp = worldToScreen(wx, wy, 0, this.camera, vp);
+    const pad = 42;
+    if (sp.x >= pad && sp.x <= vp.width - pad && sp.y >= pad + 40 && sp.y <= vp.height - pad - 40) {
+      return;
+    }
+
+    const cx = vp.width * 0.5;
+    const cy = vp.height * 0.5;
+    const angle = Math.atan2(sp.y - cy, sp.x - cx);
+    const rx = vp.width * 0.5 - pad;
+    const ry = vp.height * 0.5 - (pad + 38);
+    const px = cx + Math.cos(angle) * Math.min(rx, ry / Math.max(0.01, Math.abs(Math.sin(angle)))) * (Math.abs(Math.cos(angle)) * ry > Math.abs(Math.sin(angle)) * rx ? 1 : 0.95);
+    const py = cy + Math.sin(angle) * Math.min(ry, rx / Math.max(0.01, Math.abs(Math.cos(angle)))) * 0.92;
+
+    const clampedX = Math.max(pad, Math.min(vp.width - pad, px));
+    const clampedY = Math.max(pad + 50, Math.min(vp.height - pad - 60, py));
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(clampedX, clampedY);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(10, 12, 18, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-7, -7);
+    ctx.lineTo(-7, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (label) {
+      ctx.save();
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = color;
+      ctx.fillText(label, clampedX, clampedY + 18);
+      ctx.restore();
+    }
+  }
+}
