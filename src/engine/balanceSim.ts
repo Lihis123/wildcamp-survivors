@@ -6,7 +6,9 @@ import {
   createEmptyInput,
   createNewGame,
   pickDraftCard,
+  pickDraftRelic,
   repairCamp,
+  resolveDayEventOption,
   startRun,
   stepSimulation
 } from './simulation';
@@ -306,9 +308,26 @@ export function runHeadlessRun(seed: number, options: SimRunOptions = {}): SimRu
         break;
       }
       if (state.phase === 'MORNING_DRAFT') {
-        const card = chooseDraftCard(state);
-        pickDraftCard(state, card.id);
+        if (state.companions.length >= MAX_PARTY_SIZE && state.draftRelics.length > 0) {
+          pickDraftRelic(state, state.draftRelics[0]);
+        } else {
+          const card = chooseDraftCard(state);
+          pickDraftCard(state, card.id);
+        }
         continue;
+      }
+      if (state.activeDayEventId) {
+        const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId);
+        if (ev && ev.options.length > 0) {
+          const affordable = ev.options.find(
+            (o) =>
+              state.resources.timber >= (o.costTimber ?? 0) &&
+              state.resources.essence >= (o.costEssence ?? 0)
+          );
+          resolveDayEventOption(state, (affordable ?? ev.options[ev.options.length - 1]).id);
+        } else {
+          state.activeDayEventId = null;
+        }
       }
       const input = buildBotInput(state);
       stepSimulation(state, input, FIXED_DT);

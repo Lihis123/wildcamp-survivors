@@ -14,6 +14,7 @@ import {
 import {
   drawCampStructure25D,
   drawCompanion25D,
+  drawDayEvent25D,
   drawEffect,
   drawEnemy25D,
   drawGroundShadow,
@@ -341,6 +342,16 @@ export class Renderer {
       });
     }
 
+    for (const ev of state.map.dayEvents ?? []) {
+      if (ev.resolved) continue;
+      const sp = worldToScreen(ev.x, ev.y, 0, cam, vp);
+      if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -140 || sp.y > vp.height + 140) continue;
+      drawQueue.push({
+        sortY: ev.y,
+        draw: () => drawDayEvent25D(ctx, sp.x, sp.y, ev, zoom, state.time)
+      });
+    }
+
     for (const p of state.map.pickups) {
       if (p.collected) continue;
       const sp = worldToScreen(p.x, p.y, 0, cam, vp);
@@ -456,7 +467,11 @@ export class Renderer {
     if (state.phase === 'DAY') {
       for (const s of state.map.shrines) {
         if (s.captured) continue;
-        this.drawEdgePointer(s.x, s.y, getElementMeta(s.element).light, 'SHRINE');
+        this.drawEdgePointer(s.x, s.y, getElementMeta(s.element).light, s.guarded ? 'GUARDED' : 'SHRINE');
+      }
+      for (const ev of state.map.dayEvents ?? []) {
+        if (ev.resolved) continue;
+        this.drawEdgePointer(ev.x, ev.y, '#ffd166', 'EVENT');
       }
     } else if (state.phase === 'DUSK' || state.phase === 'NIGHT') {
       for (const p of state.map.portals) {

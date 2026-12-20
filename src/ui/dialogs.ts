@@ -1,3 +1,4 @@
+import { getRelicDef } from '../content/index';
 import {
   CAMP_REPAIR_COST,
   CAMP_UPGRADE_DEFS,
@@ -6,17 +7,28 @@ import {
   getCampUpgradePreview
 } from '../engine/camp';
 import {
+  DRAFT_SKIP_ESSENCE,
+  DRAFT_SKIP_TIMBER,
+  MAX_BANISHES_PER_RUN,
+  getDraftRerollCost
+} from '../engine/cards';
+import {
   getCoreElements,
   getElementMatchupSummary,
   getElementMeta
 } from '../engine/elements';
 import type { SaveSummary } from '../engine/save';
-import type { CampUpgradeId, DraftCard, GameState } from '../engine/types';
+import type { CampUpgradeId, DayEvent, DraftCard, GameState, RelicId } from '../engine/types';
 
 export interface DialogCallbacks {
   onStartNewRun: () => void;
   onContinueRun: () => void;
   onPickCard: (cardId: string) => void;
+  onPickRelic: (relicId: RelicId) => void;
+  onRerollDraft: () => void;
+  onBanishSpecies: (speciesId: string) => void;
+  onSkipDraft: () => void;
+  onResolveEvent: (optionId: string) => void;
   onBuyCampUpgrade: (id: CampUpgradeId) => void;
   onRepairCamp: () => void;
   onCloseCamp: () => void;
@@ -28,6 +40,7 @@ export class DialogsController {
   private btnContinueRun = document.getElementById('btn-continue-run') as HTMLButtonElement | null;
   private titleDialog = document.getElementById('dialog-title') as HTMLDialogElement;
   private draftDialog = document.getElementById('dialog-draft') as HTMLDialogElement;
+  private eventDialog = document.getElementById('dialog-event') as HTMLDialogElement | null;
   private campDialog = document.getElementById('dialog-camp') as HTMLDialogElement;
   private pauseDialog = document.getElementById('dialog-pause') as HTMLDialogElement;
   private gameOverDialog = document.getElementById('dialog-gameover') as HTMLDialogElement;
@@ -41,6 +54,14 @@ export class DialogsController {
 
   private draftEyebrow = document.getElementById('draft-eyebrow') as HTMLElement;
   private draftCardsContainer = document.getElementById('draft-cards') as HTMLElement;
+  private draftRelicsWrap = document.getElementById('draft-relics-wrap') as HTMLElement | null;
+  private draftRelicsContainer = document.getElementById('draft-relics') as HTMLElement | null;
+  private btnDraftReroll = document.getElementById('btn-draft-reroll') as HTMLButtonElement | null;
+  private btnDraftSkip = document.getElementById('btn-draft-skip') as HTMLButtonElement | null;
+  private draftBanishInfo = document.getElementById('draft-banish-info') as HTMLElement | null;
+  private eventHeading = document.getElementById('event-heading') as HTMLElement | null;
+  private eventDesc = document.getElementById('event-desc') as HTMLElement | null;
+  private eventOptions = document.getElementById('event-options') as HTMLElement | null;
   private pauseTypeChart = document.getElementById('pause-type-chart') as HTMLElement | null;
   private gameOverHeading = document.getElementById('gameover-heading') as HTMLElement;
   private gameOverReason = document.getElementById('gameover-reason') as HTMLElement;
@@ -93,6 +114,18 @@ export class DialogsController {
 
     this.btnCampRepair.addEventListener('click', () => {
       this.callbacks.onRepairCamp();
+    });
+
+    this.btnDraftReroll?.addEventListener('click', () => {
+      this.callbacks.onRerollDraft();
+    });
+
+    this.btnDraftSkip?.addEventListener('click', () => {
+      this.callbacks.onSkipDraft();
+    });
+
+    this.eventDialog?.addEventListener('cancel', (e) => {
+      e.preventDefault();
     });
 
     this.pauseDialog.addEventListener('close', () => {
@@ -148,10 +181,15 @@ export class DialogsController {
     return (
       this.titleDialog.open ||
       this.draftDialog.open ||
+      Boolean(this.eventDialog?.open) ||
       this.campDialog.open ||
       this.pauseDialog.open ||
       this.gameOverDialog.open
     );
+  }
+
+  get isEventOpen(): boolean {
+    return Boolean(this.eventDialog?.open);
   }
 
   get isCampOpen(): boolean {
@@ -181,15 +219,37 @@ export class DialogsController {
 
   showDraft(state: GameState): void {
     this.closeAll();
+    this.refreshDraft(state);
+    if (!this.draftDialog.open) this.draftDialog.showModal();
+  }
+
+  refreshDraft(state: GameState): void {
     this.currentCards = state.draftCards;
     this.draftEyebrow.textContent =
       state.day === 1
         ? 'Morning · Day 1 · Choose Your Starter'
         : `Morning · Day ${state.day} · Map Regenerated (${state.map.biomeName})`;
 
+    const banishesLeft = Math.max(0, MAX_BANISHES_PER_RUN - state.banishedSpeciesIds.length);
+    if (this.btnDraftReroll) {
+      const cost = getDraftRerollCost(state);
+      this.btnDraftReroll.textContent = `Reroll (${cost} Essence)`;
+      this.btnDraftReroll.disabled = state.resources.essence < cost;
+    }
+    if (this.btnDraftSkip) {
+      this.btnDraftSkip.textContent = `Skip (+${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E)`;
+      this.btnDraftSkip.disabled = state.companions.length === 0;
+    }
+    if (this.draftBanishInfo) {
+      this.draftBanishInfo.textContent = `Banishes left: ${banishesLeft}/${MAX_BANISHES_PER_RUN}`;
+    }
+
     this.draftCardsContainer.replaceChildren();
     state.draftCards.forEach((card, idx) => {
       const meta = getElementMeta(card.element);
+      const wrap = document.createElement('div');
+      wrap.className = 'card-wrap';
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = card.willEvolve
@@ -215,7 +275,9 @@ export class DialogsController {
           ? 'card-tag tag-upgrade'
           : 'card-tag tag-new';
       stateTag.textContent = card.willEvolve
-        ? `EVOLVES → Lv.${card.nextLevel}`
+        ? card.evolutionBranch
+          ? `EVOLVE ${card.evolutionBranch.toUpperCase()} → Lv.${card.nextLevel}`
+          : `EVOLVES → Lv.${card.nextLevel}`
         : card.isUpgrade
           ? `UPGRADE Lv.${card.nextLevel}`
           : 'NEW ALLY';
@@ -244,10 +306,86 @@ export class DialogsController {
         if (this.draftDialog.open) this.draftDialog.close('picked');
         this.callbacks.onPickCard(card.id);
       });
-      this.draftCardsContainer.appendChild(btn);
+      wrap.appendChild(btn);
+
+      if (!card.isUpgrade && state.companions.length > 0 && banishesLeft > 0) {
+        const banishBtn = document.createElement('button');
+        banishBtn.type = 'button';
+        banishBtn.className = 'btn-banish';
+        banishBtn.textContent = 'Banish';
+        banishBtn.addEventListener('click', () => {
+          this.callbacks.onBanishSpecies(card.speciesId);
+        });
+        wrap.appendChild(banishBtn);
+      }
+
+      this.draftCardsContainer.appendChild(wrap);
     });
 
-    if (!this.draftDialog.open) this.draftDialog.showModal();
+    if (this.draftRelicsWrap && this.draftRelicsContainer) {
+      if (state.draftRelics.length > 0) {
+        this.draftRelicsWrap.hidden = false;
+        this.draftRelicsContainer.replaceChildren();
+        for (const relicId of state.draftRelics) {
+          const def = getRelicDef(relicId);
+          if (!def) continue;
+          const rBtn = document.createElement('button');
+          rBtn.type = 'button';
+          rBtn.className = 'relic-card';
+          const rTitle = document.createElement('strong');
+          rTitle.textContent = `${def.name} (${def.rarity.toUpperCase()})`;
+          const rDesc = document.createElement('span');
+          rDesc.className = 'small-copy';
+          rDesc.textContent = def.description;
+          rBtn.append(rTitle, rDesc);
+          rBtn.addEventListener('click', () => {
+            if (this.draftDialog.open) this.draftDialog.close('relic');
+            this.callbacks.onPickRelic(relicId);
+          });
+          this.draftRelicsContainer.appendChild(rBtn);
+        }
+      } else {
+        this.draftRelicsWrap.hidden = true;
+      }
+    }
+  }
+
+  closeDraft(): void {
+    if (this.draftDialog.open) this.draftDialog.close('closed');
+  }
+
+  showDayEvent(state: GameState, ev: DayEvent): void {
+    if (!this.eventDialog || !this.eventHeading || !this.eventDesc || !this.eventOptions) return;
+    this.eventHeading.textContent = ev.title;
+    this.eventDesc.textContent = ev.description;
+    this.eventOptions.replaceChildren();
+    for (const opt of ev.options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'event-option-btn';
+      const costT = opt.costTimber ?? 0;
+      const costE = opt.costEssence ?? 0;
+      btn.disabled = state.resources.timber < costT || state.resources.essence < costE;
+      const title = document.createElement('strong');
+      const costs: string[] = [];
+      if (costT > 0) costs.push(`${costT}T`);
+      if (costE > 0) costs.push(`${costE}E`);
+      title.textContent = costs.length > 0 ? `${opt.label} (${costs.join(' + ')})` : opt.label;
+      const desc = document.createElement('span');
+      desc.className = 'small-copy';
+      desc.textContent = opt.desc;
+      btn.append(title, desc);
+      btn.addEventListener('click', () => {
+        if (this.eventDialog?.open) this.eventDialog.close('resolved');
+        this.callbacks.onResolveEvent(opt.id);
+      });
+      this.eventOptions.appendChild(btn);
+    }
+    if (!this.eventDialog.open) this.eventDialog.showModal();
+  }
+
+  closeDayEvent(): void {
+    if (this.eventDialog?.open) this.eventDialog.close('closed');
   }
 
   pickDraftByIndex(index: number): void {
@@ -392,6 +530,7 @@ export class DialogsController {
   private closeAll(): void {
     if (this.titleDialog.open) this.titleDialog.close();
     if (this.draftDialog.open) this.draftDialog.close();
+    if (this.eventDialog?.open) this.eventDialog.close();
     if (this.campDialog.open) this.campDialog.close();
     if (this.pauseDialog.open) this.pauseDialog.close();
     if (this.gameOverDialog.open) this.gameOverDialog.close();

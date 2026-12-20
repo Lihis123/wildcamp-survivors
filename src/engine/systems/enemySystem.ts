@@ -1,6 +1,7 @@
-import { getEnemyDef } from '../../content/index';
+import { getEnemyDef, type BossDef } from '../../content/index';
 import { getSpeciesById } from '../companions';
-import { getElementMeta } from '../elements';
+import { getCoreElements, getElementMeta } from '../elements';
+import { createEnemyInstance } from '../enemies';
 import { emitGameEvent } from '../events';
 import { sampleFlowField } from '../mapGen';
 import { computeStat } from '../modifiers';
@@ -127,13 +128,18 @@ function resolveWindupAttack(
     return;
   }
 
+  const applied = targetKind === 'player' ? state.player.hp : 0;
   // Single-target melee attack (dodgeable by moving/dashing out before windup finishes)
   const hitPad = 16;
+  const hasVampiric = e.affixes.includes('vampiric');
   if (targetKind === 'player') {
     if (state.player.hp <= 0) return;
     const d = Math.hypot(state.player.x - e.x, state.player.y - e.y);
     if (d <= e.attackRange + state.player.radius + hitPad) {
       applyDamageToPlayer(state, e.damage, e.element, e.id);
+      if (hasVampiric && state.player.hp < applied) {
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(e.damage * 0.3));
+      }
     } else {
       addFloatingText(
         state,
@@ -153,19 +159,25 @@ function resolveWindupAttack(
     const d = Math.hypot(comp.x - e.x, comp.y - e.y);
     if (d <= e.attackRange + comp.radius + hitPad) {
       applyDamageToCompanion(state, comp, e.damage, e.element, e.id);
+      if (hasVampiric) {
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(e.damage * 0.3));
+      }
     }
   } else {
     const d = Math.hypot(state.camp.x - e.x, state.camp.y - e.y);
     if (d <= e.attackRange + state.camp.radius + hitPad) {
-      const applied = applyCampHit(state, e.damage, e.element, e.id, mods);
+      const campApplied = applyCampHit(state, e.damage, e.element, e.id, mods);
+      if (hasVampiric && campApplied > 0) {
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(campApplied * 0.3));
+      }
       addShake(state, 4, 0.14);
       addFloatingText(
         state,
-        applied > 0 ? `-${Math.round(applied)} CAMP` : 'SHIELD!',
+        campApplied > 0 ? `-${Math.round(campApplied)} CAMP` : 'SHIELD!',
         state.camp.x + (Math.random() - 0.5) * 26,
         state.camp.y,
         52,
-        applied > 0 ? '#ff9966' : '#80d8ff',
+        campApplied > 0 ? '#ff9966' : '#80d8ff',
         1.05,
         0.75,
         { priority: 'normal' }
@@ -179,10 +191,11 @@ function resolveWindupAttack(
 
 export const enemySystem: SimulationSystem = {
   name: 'enemy',
-  phases: ['NIGHT'],
+  phases: ['DAY', 'NIGHT'],
   run(state, ctx) {
     const { dt, mods, enemyGrid } = ctx;
     const enemies = state.enemies;
+    if (enemies.length === 0) return;
     const campThorns = Math.max(0, computeStat(0, 'campThorns', mods));
     const neighborsBuf: EnemyInstance[] = [];
 
@@ -216,6 +229,120 @@ export const enemySystem: SimulationSystem = {
 
       const slowMult = getStatusMoveSpeedMultiplier(e);
       const def = getEnemyDef(e.archetype);
+
+      // Shifting affix cycles enemy element every 4 seconds
+      if (e.affixes.includes('shifting')) {
+        e.shiftTimer -= dt;
+        if (e.shiftTimer <= 0) {
+          e.shiftTimer = 4.0;
+          const cores = getCoreElements();
+          if (cores.length > 0) {
+            const idx = cores.indexOf(e.element);
+            e.element = cores[(idx + 1) % cores.length];
+            state.effects.push({
+              id: `fx-${state.nextEntityId++}`,
+              kind: 'ring',
+              x: e.x,
+              y: e.y,
+              z: 10,
+              color: getElementMeta(e.element).light,
+              radius: e.radius + 18,
+              life: 0.3,
+              maxLife: 0.3
+            });
+          }
+        }
+      }
+
+      // Multi-phase Boss logic & signature special abilities
+      if (e.isBoss) {
+        const bDef = def as BossDef;
+        if (e.bossPhase === 1 && e.hp / e.maxHp <= (bDef.phase2Threshold ?? 0.5)) {
+          e.bossPhase = 2;
+          e.speed *= 1.25;
+          state.effects.push({
+            id: `fx-${state.nextEntityId++}`,
+            kind: 'burst',
+            x: e.x,
+            y: e.y,
+            z: 8,
+            color: '#ff5f6d',
+            radius: 170,
+            life: 0.6,
+            maxLife: 0.6
+          });
+          addFloatingText(state, 'ENRAGED!', e.x, e.y, e.height + 28, '#ff7b7b', 1.35, 1.3, {
+            priority: 'high'
+          });
+        }
+
+        if (bDef.specialKind) {
+          e.specialTimer -= dt * (e.bossPhase === 2 ? 1.25 : 1.0);
+          if (e.specialTimer <= 0 && e.attackWindupTimer <= 0) {
+            e.specialTimer = (bDef.specialCooldown ?? 5.5) * (e.bossPhase === 2 ? 0.8 : 1.0);
+            if (bDef.specialKind === 'nova_slam') {
+              e.attackWindupTimer = 0.55;
+              e.attackWindupDuration = 0.55;
+              e.windupTargetKind = 'player';
+              e.windupTargetId = 'player';
+              e.windupOriginX = e.x;
+              e.windupOriginY = e.y;
+            } else if (bDef.specialKind === 'summon_pack') {
+              const count = 2 + e.bossPhase;
+              for (let s = 0; s < count; s++) {
+                const a = (s / count) * Math.PI * 2;
+                const minion = createEnemyInstance(
+                  `en-${state.nextEntityId++}`,
+                  'swarmer',
+                  e.element,
+                  state.day,
+                  e.x + Math.cos(a) * 58,
+                  e.y + Math.sin(a) * 58
+                );
+                state.enemies.push(minion);
+                enemyGrid.insert(minion);
+              }
+              state.effects.push({
+                id: `fx-${state.nextEntityId++}`,
+                kind: 'ring',
+                x: e.x,
+                y: e.y,
+                z: 0,
+                color: getElementMeta(e.element).light,
+                radius: 85,
+                life: 0.35,
+                maxLife: 0.35
+              });
+            } else if (bDef.specialKind === 'elemental_barrage') {
+              const count = 6 + e.bossPhase * 2;
+              for (let b = 0; b < count; b++) {
+                const a = (b / count) * Math.PI * 2 + state.time;
+                state.projectiles.push({
+                  id: `proj-${state.nextEntityId++}`,
+                  owner: 'enemy',
+                  sourceId: e.id,
+                  element: e.element,
+                  x: e.x,
+                  y: e.y,
+                  z: 24,
+                  vx: Math.cos(a) * 240,
+                  vy: Math.sin(a) * 240,
+                  vz: 0,
+                  gravity: 0,
+                  radius: 8,
+                  damage: Math.round(e.damage * 0.72),
+                  pierce: 0,
+                  hitIds: [],
+                  life: 1.45,
+                  maxLife: 1.45,
+                  splashRadius: 0,
+                  color: getElementMeta(e.element).color
+                });
+              }
+            }
+          }
+        }
+      }
 
       // Process active attack windup telegraph
       if (e.attackWindupTimer > 0) {
@@ -428,7 +555,7 @@ export const enemySystem: SimulationSystem = {
       resolveCircleCollisions(state, e, e.radius, false);
     }
 
-    // Sweep defeated enemies and grant burst charge + essence
+    // Sweep defeated enemies and grant burst charge + essence (and handle splitting affix)
     const burstMult = Math.max(0, computeStat(1, 'burstGain', mods));
     const essenceMult = Math.max(0, computeStat(1, 'essenceGain', mods));
     for (let i = state.enemies.length - 1; i >= 0; i--) {
@@ -443,6 +570,26 @@ export const enemySystem: SimulationSystem = {
         state.stats.enemiesDefeated += 1;
         state.wave.killedCount += 1;
         emitGameEvent(state, 'onKill', { enemy: e });
+
+        if (e.affixes.includes('splitting')) {
+          for (let s = 0; s < 2; s++) {
+            const ox = s === 0 ? -22 : 22;
+            const mini = createEnemyInstance(
+              `en-${state.nextEntityId++}`,
+              'swarmer',
+              e.element,
+              state.day,
+              e.x + ox,
+              e.y
+            );
+            mini.maxHp = Math.max(12, Math.round(mini.maxHp * 0.5));
+            mini.hp = mini.maxHp;
+            mini.radius = Math.max(9, mini.radius * 0.85);
+            state.enemies.push(mini);
+            enemyGrid.insert(mini);
+          }
+        }
+
         state.effects.push({
           id: `fx-${state.nextEntityId++}`,
           kind: 'ring',

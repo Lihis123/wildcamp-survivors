@@ -1,4 +1,4 @@
-import { BIOME_PALETTES_LIVE, getEnemyDef } from '../content/index';
+import { BIOME_PALETTES_LIVE, getAffixDef, getEnemyDef } from '../content/index';
 import { getElementMeta } from '../engine/elements';
 import { getStatusRenderHint } from '../engine/statuses';
 import type {
@@ -6,6 +6,7 @@ import type {
   CampState,
   CampStructure,
   CompanionInstance,
+  DayEvent,
   EnemyInstance,
   GroundZone,
   Obstacle,
@@ -912,6 +913,63 @@ export function drawEnemy25D(
   if (e.hp < e.maxHp && !e.isBoss) {
     drawMicroHpBar(ctx, sx, sy - h - 6 * zoom, 28, e.hp / e.maxHp, '#ff6e6e', zoom);
   }
+  if (e.shield > 0 && e.maxShield > 0 && !e.isBoss) {
+    drawMicroHpBar(ctx, sx, sy - h - 11 * zoom, 28, e.shield / e.maxShield, '#6ec8ff', zoom);
+  }
+  if (e.affixes.length > 0 && !e.isBoss) {
+    const pipY = sy - h - (e.shield > 0 ? 19 : 14) * zoom;
+    for (let i = 0; i < e.affixes.length; i++) {
+      const af = getAffixDef(e.affixes[i]);
+      const ox = (i - (e.affixes.length - 1) / 2) * 7 * zoom;
+      ctx.fillStyle = af?.color ?? '#ffe066';
+      ctx.beginPath();
+      ctx.arc(sx + ox, pipY, 2.8 * zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawDayEvent25D(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  ev: DayEvent,
+  zoom: number,
+  time: number
+): void {
+  if (ev.resolved) return;
+  const color =
+    ev.kind === 'merchant'
+      ? '#ffd166'
+      : ev.kind === 'blessing_altar'
+        ? '#9ad8ff'
+        : ev.kind === 'wounded_ally'
+          ? '#9ee899'
+          : '#ff8e72';
+  const pulse = 1 + Math.sin(time * 4) * 0.08;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, 2.6 * zoom);
+  ctx.setLineDash([5 * zoom, 4 * zoom]);
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, ev.radius * pulse * zoom, ev.radius * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const bob = Math.sin(time * 3.2) * 4 * zoom;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(sx, sy - 24 * zoom + bob, 11 * zoom, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#10141c';
+  ctx.lineWidth = Math.max(1.5, 2 * zoom);
+  ctx.stroke();
+  ctx.fillStyle = '#10141c';
+  ctx.font = `900 ${Math.round(12 * zoom)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ev.kind === 'elite_cache' ? '!' : '?', sx, sy - 24 * zoom + bob);
   ctx.restore();
 }
 

@@ -1,6 +1,7 @@
 import type {
   AbilityEffect,
   AbilitySpec,
+  AffixId,
   AttackStyle,
   BiomeId,
   BiomePalette,
@@ -60,6 +61,18 @@ export interface StatusDef {
   eyeColor?: string;
 }
 
+export interface BranchEvolutionDef {
+  formName: string;
+  summary: string;
+  burstName: string;
+  damageMult?: number;
+  hpMult?: number;
+  cooldownMult?: number;
+  rangeBonus?: number;
+  attack: AbilitySpec;
+  burst: AbilitySpec;
+}
+
 export interface CompanionSpeciesDef {
   id: string;
   element: ElementType;
@@ -79,6 +92,7 @@ export interface CompanionSpeciesDef {
   tags?: readonly string[];
   attack: AbilitySpec;
   burst: AbilitySpec;
+  altStage3?: BranchEvolutionDef;
 }
 
 export interface EnemyLungeDef {
@@ -131,6 +145,27 @@ export interface EnemyDef {
 export interface BossDef extends EnemyDef {
   isBoss: true;
   bossCadence: number;
+  specialKind?: 'nova_slam' | 'summon_pack' | 'elemental_barrage';
+  specialCooldown?: number;
+  phase2Threshold?: number;
+}
+
+export interface SynergyDef {
+  id: string;
+  name: string;
+  description: string;
+  match: { element?: ElementType; role?: CompanionRole };
+  threshold: number;
+  modifiers: readonly Modifier[];
+}
+
+export interface AffixDef {
+  id: AffixId;
+  name: string;
+  color: string;
+  description: string;
+  minNight: number;
+  weight: number;
 }
 
 export interface BiomeDef {
@@ -180,6 +215,8 @@ export interface RegistrySnapshot {
   biomes: Map<BiomeId, BiomeDef>;
   campUpgrades: Map<CampUpgradeId, CampUpgradeDef>;
   relics: Map<RelicId, RelicDef>;
+  synergies: Map<string, SynergyDef>;
+  affixes: Map<AffixId, AffixDef>;
 }
 
 export interface RegistryValidationResult {
@@ -206,6 +243,8 @@ export class ContentRegistry {
   readonly biomes = new Map<BiomeId, BiomeDef>();
   readonly campUpgrades = new Map<CampUpgradeId, CampUpgradeDef>();
   readonly relics = new Map<RelicId, RelicDef>();
+  readonly synergies = new Map<string, SynergyDef>();
+  readonly affixes = new Map<AffixId, AffixDef>();
 
   // Synced live compatibility structures updated on every define* / restore
   readonly elementInfoLive: Record<string, ElementMeta> = {};
@@ -316,6 +355,16 @@ export class ContentRegistry {
     return def;
   }
 
+  defineSynergy(def: SynergyDef): SynergyDef {
+    this.synergies.set(def.id, def);
+    return def;
+  }
+
+  defineAffix(def: AffixDef): AffixDef {
+    this.affixes.set(def.id, def);
+    return def;
+  }
+
   snapshot(): RegistrySnapshot {
     return {
       elements: new Map(this.elements),
@@ -325,7 +374,9 @@ export class ContentRegistry {
       bosses: new Map(this.bosses),
       biomes: new Map(this.biomes),
       campUpgrades: new Map(this.campUpgrades),
-      relics: new Map(this.relics)
+      relics: new Map(this.relics),
+      synergies: new Map(this.synergies),
+      affixes: new Map(this.affixes)
     };
   }
 
@@ -346,6 +397,10 @@ export class ContentRegistry {
     for (const [k, v] of snap.campUpgrades) this.campUpgrades.set(k, v);
     this.relics.clear();
     for (const [k, v] of snap.relics) this.relics.set(k, v);
+    this.synergies.clear();
+    for (const [k, v] of snap.synergies) this.synergies.set(k, v);
+    this.affixes.clear();
+    for (const [k, v] of snap.affixes) this.affixes.set(k, v);
 
     this.syncElementLive();
     this.syncSpeciesLive();
@@ -447,6 +502,10 @@ export class ContentRegistry {
       }
       validateEffectList(sp.id, 'attack', sp.attack.effects);
       validateEffectList(sp.id, 'burst', sp.burst.effects);
+      if (sp.altStage3) {
+        validateEffectList(sp.id, 'altStage3.attack', sp.altStage3.attack.effects);
+        validateEffectList(sp.id, 'altStage3.burst', sp.altStage3.burst.effects);
+      }
     }
     if (this.species.size < 3) {
       errors.push('Registry must define at least 3 companion species.');
@@ -555,6 +614,8 @@ export const defineBoss = (def: Omit<BossDef, 'isBoss'> & { isBoss?: true }) =>
 export const defineBiome = (def: BiomeDef) => defaultRegistry.defineBiome(def);
 export const defineCampUpgrade = (def: CampUpgradeDef) => defaultRegistry.defineCampUpgrade(def);
 export const defineRelic = (def: RelicDef) => defaultRegistry.defineRelic(def);
+export const defineSynergy = (def: SynergyDef) => defaultRegistry.defineSynergy(def);
+export const defineAffix = (def: AffixDef) => defaultRegistry.defineAffix(def);
 
 // Lookup helpers
 export function getElementDef(id: ElementType): ElementDef | undefined {
@@ -626,6 +687,18 @@ export function getAllRelics(): RelicDef[] {
 
 export function getRelicDef(id: RelicId): RelicDef | undefined {
   return defaultRegistry.relics.get(id);
+}
+
+export function getAllSynergies(): SynergyDef[] {
+  return Array.from(defaultRegistry.synergies.values());
+}
+
+export function getAllAffixes(): AffixDef[] {
+  return Array.from(defaultRegistry.affixes.values());
+}
+
+export function getAffixDef(id: AffixId): AffixDef | undefined {
+  return defaultRegistry.affixes.get(id);
 }
 
 export const validateRegistry = () => defaultRegistry.validate();

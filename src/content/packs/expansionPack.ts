@@ -67,6 +67,39 @@ export function registerPack(): void {
           }
         }
       ]
+    },
+    altStage3: {
+      formName: 'Ionweaver',
+      burstName: 'Arc Web',
+      summary: 'Fires chaining plasma arcs that stun up to 5 nearby foes.',
+      damageMult: 1.15,
+      cooldownMult: 0.9,
+      attack: {
+        effects: [
+          {
+            type: 'chain',
+            mode: 'hop',
+            bounces: 5,
+            jumpRadius: 195,
+            falloff: 0.8,
+            firstTargetStatus: { id: 'stun' },
+            vfxLife: 0.22
+          }
+        ]
+      },
+      burst: {
+        effects: [
+          {
+            type: 'chain',
+            mode: 'fan_nearest',
+            bounces: 10,
+            damageMult: 2.2,
+            allTargetsStatus: { id: 'stun' },
+            startZ: 45,
+            vfxLife: 0.35
+          }
+        ]
+      }
     }
   });
 
@@ -123,6 +156,55 @@ export function registerPack(): void {
           vfxLife: 0.65
         }
       ]
+    },
+    altStage3: {
+      formName: 'Magmamaw',
+      burstName: 'Core Eruption',
+      summary: 'Lobs molten boulders that leave scorching earth zones.',
+      damageMult: 1.2,
+      attack: {
+        effects: [
+          {
+            type: 'lob',
+            flightTime: 0.56,
+            spawnZ: 18,
+            radius: 13,
+            damageMult: 1.15,
+            splashRadius: 96,
+            status: { id: 'stun', duration: 0.5 },
+            onLandZone: {
+              kind: 'burn',
+              radiusMult: 0.85,
+              duration: 2.4,
+              initialTick: 0.35,
+              tickInterval: 0.5,
+              powerMult: 0.26,
+              status: { id: 'burn', potencyMult: 0.25 },
+              elementOverride: 'fire'
+            }
+          }
+        ]
+      },
+      burst: {
+        effects: [
+          {
+            type: 'shield',
+            campFlat: 32,
+            maxPctOfCampMaxHp: 0.5
+          },
+          {
+            type: 'nova',
+            origin: 'caster',
+            radius: 255,
+            damageMult: 2.6,
+            knockback: 55,
+            status: { id: 'burn', potencyMult: 0.3 },
+            vfxKind: 'burst',
+            vfxRadius: 295,
+            vfxLife: 0.65
+          }
+        ]
+      }
     }
   });
 

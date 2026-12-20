@@ -139,6 +139,21 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (!Array.isArray(candidate.modifiers)) {
       candidate.modifiers = [];
     }
+    if (!Array.isArray(candidate.draftRelics)) {
+      candidate.draftRelics = [];
+    }
+    if (!Array.isArray(candidate.banishedSpeciesIds)) {
+      candidate.banishedSpeciesIds = [];
+    }
+    if (typeof candidate.draftRerollsUsed !== 'number') {
+      candidate.draftRerollsUsed = 0;
+    }
+    if (candidate.activeDayEventId === undefined) {
+      candidate.activeDayEventId = null;
+    }
+    if (!Array.isArray(candidate.map.dayEvents)) {
+      candidate.map.dayEvents = [];
+    }
     if (candidate.focusTargetId === undefined) {
       candidate.focusTargetId = null;
     }
@@ -171,6 +186,12 @@ export function deserializeRun(rawJson: string): GameState | null {
         if (e.windupTargetId === undefined) e.windupTargetId = null;
         if (typeof e.windupOriginX !== 'number') e.windupOriginX = e.x;
         if (typeof e.windupOriginY !== 'number') e.windupOriginY = e.y;
+        if (!Array.isArray(e.affixes)) e.affixes = [];
+        if (typeof e.shield !== 'number') e.shield = 0;
+        if (typeof e.maxShield !== 'number') e.maxShield = 0;
+        if (typeof e.shiftTimer !== 'number') e.shiftTimer = 0;
+        if (e.bossPhase !== 1 && e.bossPhase !== 2) e.bossPhase = 1;
+        if (typeof e.specialTimer !== 'number') e.specialTimer = 5.5;
       }
     } else {
       candidate.enemies = [];

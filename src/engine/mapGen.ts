@@ -9,6 +9,8 @@ import { CAMP_SAFE_RADIUS } from './camp';
 import { hashSeed, mulberry32, pick, randInt, randRange, shuffle } from './rng';
 import type {
   BiomeId,
+  DayEvent,
+  DayEventKind,
   GroundPatch,
   MapData,
   NavGrid,
@@ -457,8 +459,98 @@ export function generateDynamicMap(
       radius: 34,
       progress: 0,
       captured: false,
-      buffLabel: `+25% ${elName} DMG · +10% SPD`
+      buffLabel: `+25% ${elName} DMG · +10% SPD`,
+      guarded: day >= 2 && i === 1,
+      guardiansSpawned: false
     });
+  }
+
+  // Place 1 interactive or combat Day Event per day
+  const dayEvents: DayEvent[] = [];
+  const eventKinds: DayEventKind[] = ['blessing_altar', 'merchant', 'elite_cache', 'wounded_ally'];
+  const evKind = eventKinds[(day - 1 + Math.floor(rng() * eventKinds.length)) % eventKinds.length];
+  const evSpot = findOpenReachableSpot(360, 780, 44, placedPoints, 240);
+  if (evSpot) {
+    placedPoints.push(evSpot);
+    if (evKind === 'merchant') {
+      dayEvents.push({
+        id: `event-${day}-0`,
+        kind: 'merchant',
+        x: evSpot.x,
+        y: evSpot.y,
+        radius: 30,
+        title: 'Wandering Peddler',
+        description: 'A hooded trader offers wares before nightfall.',
+        options: [
+          {
+            id: 'buy_relic',
+            label: 'Buy Mystery Relic',
+            desc: 'Gain a random unowned Relic.',
+            costTimber: 20,
+            costEssence: 15
+          },
+          {
+            id: 'trade_essence',
+            label: 'Trade Timber for Essence',
+            desc: 'Gain +30 Essence.',
+            costTimber: 20
+          },
+          { id: 'leave', label: 'Leave', desc: 'Save your resources.' }
+        ],
+        resolved: false
+      });
+    } else if (evKind === 'blessing_altar') {
+      dayEvents.push({
+        id: `event-${day}-0`,
+        kind: 'blessing_altar',
+        x: evSpot.x,
+        y: evSpot.y,
+        radius: 30,
+        title: 'Ancient Altar',
+        description: 'Choose a blessing for the coming night.',
+        options: [
+          { id: 'wrath', label: 'Altar of Wrath', desc: 'Squad deals +20% DMG tonight.' },
+          { id: 'aegis', label: 'Altar of Aegis', desc: '+45 Camp Shield and +35 Trainer HP.' }
+        ],
+        resolved: false
+      });
+    } else if (evKind === 'wounded_ally') {
+      dayEvents.push({
+        id: `event-${day}-0`,
+        kind: 'wounded_ally',
+        x: evSpot.x,
+        y: evSpot.y,
+        radius: 30,
+        title: 'Wounded Wild Spirit',
+        description: 'An exhausted spirit collapses along the trail.',
+        options: [
+          {
+            id: 'aid',
+            label: 'Restore with Essence',
+            desc: 'Full squad heal & +40% Burst charge.',
+            costEssence: 15
+          },
+          {
+            id: 'salvage',
+            label: 'Gather Nearby Supplies',
+            desc: '+25 Timber & +15 Essence.'
+          }
+        ],
+        resolved: false
+      });
+    } else {
+      dayEvents.push({
+        id: `event-${day}-0`,
+        kind: 'elite_cache',
+        x: evSpot.x,
+        y: evSpot.y,
+        radius: 30,
+        title: 'Guarded Supply Cache',
+        description: 'Ambushed cache! +30 Timber & +25 Essence.',
+        options: [],
+        resolved: false
+      });
+    }
   }
 
   const pickups: Pickup[] = [];
@@ -500,6 +592,7 @@ export function generateDynamicMap(
     portals,
     pickups,
     shrines,
+    dayEvents,
     navGrid
   };
 }

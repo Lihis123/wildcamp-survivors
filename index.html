@@ -134,6 +134,24 @@
           <div class="draft-grid-wrap">
             <div id="draft-cards" class="draft-grid"></div>
           </div>
+          <div id="draft-relics-wrap" class="draft-relics-wrap" hidden>
+            <h2 class="draft-subhead">Or Claim a Relic</h2>
+            <div id="draft-relics" class="draft-relics"></div>
+          </div>
+          <div class="draft-toolbar">
+            <button id="btn-draft-reroll" type="button" class="btn-secondary">Reroll (12 Essence)</button>
+            <button id="btn-draft-skip" type="button" class="btn-secondary">Skip (+20T +15E)</button>
+            <span id="draft-banish-info" class="small-copy"></span>
+          </div>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-event" class="modal modal-event" closedby="none" aria-labelledby="event-heading">
+        <div class="modal-inner">
+          <p class="eyebrow">Daytime Encounter</p>
+          <h1 id="event-heading">Encounter</h1>
+          <p id="event-desc" class="lead"></p>
+          <div id="event-options" class="event-options"></div>
         </div>
       </dialog>
 

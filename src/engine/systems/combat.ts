@@ -107,7 +107,13 @@ export function dealDamageToEnemy(
   if (enemy.hp <= 0) return;
   const mult = getElementMultiplier(attackerElement, enemy.element);
   const finalDmg = Math.max(1, Math.round(rawDamage * mult));
-  enemy.hp -= finalDmg;
+  let hpDmg = finalDmg;
+  if (enemy.shield > 0) {
+    const absorbed = Math.min(enemy.shield, hpDmg);
+    enemy.shield -= absorbed;
+    hpDmg -= absorbed;
+  }
+  enemy.hp -= hpDmg;
   enemy.hitFlash = 0.14;
 
   const eff = getEffectivenessLabel(mult);
@@ -286,7 +292,8 @@ export function executeCompanionAttack(
   enemyGrid?: SpatialHash<EnemyInstance>
 ): void {
   const species = getSpeciesById(comp.speciesId);
-  const stats = computeCompanionStats(species, comp.level);
+  const stats = computeCompanionStats(species, comp.level, comp.evolutionBranch);
+  const alt = comp.stage === 3 && comp.evolutionBranch === 'b' ? species.altStage3 : undefined;
   const activeMods = mods ?? collectActiveModifiers(state);
   const ctx = {
     element: comp.element,
@@ -311,7 +318,7 @@ export function executeCompanionAttack(
 
   executeEffects(
     state,
-    species.attack.effects,
+    alt ? alt.attack.effects : species.attack.effects,
     {
       casterId: comp.id,
       speciesId: comp.speciesId,
@@ -407,7 +414,8 @@ export function triggerSynergyBurst(
   const activeMods = mods ?? collectActiveModifiers(state);
   for (const comp of active) {
     const species = getSpeciesById(comp.speciesId);
-    const stats = computeCompanionStats(species, comp.level);
+    const stats = computeCompanionStats(species, comp.level, comp.evolutionBranch);
+    const alt = comp.stage === 3 && comp.evolutionBranch === 'b' ? species.altStage3 : undefined;
     const ctx = {
       element: comp.element,
       role: comp.role,
@@ -418,7 +426,7 @@ export function triggerSynergyBurst(
 
     executeEffects(
       state,
-      species.burst.effects,
+      alt ? alt.burst.effects : species.burst.effects,
       {
         casterId: comp.id,
         speciesId: comp.speciesId,

@@ -1,6 +1,20 @@
 import { getCampUpgradeDef } from '../content/index';
 import { createInitialCamp, purchaseCampUpgrade, repairCampWithResources } from './camp';
-import { applyDraftCard, generateMorningDraft } from './cards';
+import {
+  DRAFT_REROLL_BASE_COST,
+  DRAFT_REROLL_STEP,
+  DRAFT_SKIP_ESSENCE,
+  DRAFT_SKIP_TIMBER,
+  MAX_BANISHES_PER_RUN,
+  applyDraftCard,
+  banishDraftSpecies,
+  generateDraftRelics,
+  generateMorningDraft,
+  getDraftRerollCost,
+  pickDraftRelic,
+  rerollMorningDraft,
+  skipMorningDraft
+} from './cards';
 import { generateDynamicMap } from './mapGen';
 import { collectActiveModifiers } from './modifiers';
 import { hashSeed, mulberry32 } from './rng';
@@ -16,6 +30,7 @@ import {
   type FloatingTextOptions
 } from './systems/combat';
 import { COMPANION_PICKUP_ANCHOR_RADIUS, COMPANION_PICKUP_SELF_RADIUS } from './systems/companionSystem';
+import { resolveDayEventOption } from './systems/daySystem';
 import { DAWN_DURATION, DAY_DURATION, DUSK_DURATION } from './systems/phaseSystem';
 import { PICKUP_COLLECT_PADDING } from './systems/pickupSystem';
 import type { CampUpgradeId, EnemyInstance, GameState, InputState } from './types';
@@ -27,10 +42,21 @@ export {
   DAWN_DURATION,
   DAY_DURATION,
   DEFAULT_SIMULATION_SYSTEMS,
+  DRAFT_REROLL_BASE_COST,
+  DRAFT_REROLL_STEP,
+  DRAFT_SKIP_ESSENCE,
+  DRAFT_SKIP_TIMBER,
   DUSK_DURATION,
+  MAX_BANISHES_PER_RUN,
   MAX_FLOATING_TEXTS,
   PICKUP_COLLECT_PADDING,
   addFloatingText,
+  banishDraftSpecies,
+  getDraftRerollCost,
+  pickDraftRelic,
+  rerollMorningDraft,
+  resolveDayEventOption,
+  skipMorningDraft,
   triggerSynergyBurst
 };
 export type { FloatingTextOptions, SimulationSystem };
@@ -98,6 +124,10 @@ export function createNewGame(seed?: number): GameState {
       activeBuffs: []
     },
     draftCards: [],
+    draftRelics: [],
+    banishedSpeciesIds: [],
+    draftRerollsUsed: 0,
+    activeDayEventId: null,
     rallyPoint: null,
     focusTargetId: null,
     resources: {
@@ -124,6 +154,8 @@ export function createNewGame(seed?: number): GameState {
 export function startRun(state: GameState): void {
   const rng = mulberry32(hashSeed(state.runSeed, state.day * 997 + 3));
   state.draftCards = generateMorningDraft(state, rng);
+  state.draftRelics = generateDraftRelics(state, rng);
+  state.draftRerollsUsed = 0;
   state.phase = 'MORNING_DRAFT';
   state.phaseTimer = 0;
   state.phaseDuration = 0;
@@ -205,7 +237,7 @@ export function stepSimulation(
   state.time += dt;
 
   const mods = collectActiveModifiers(state);
-  if (state.phase === 'NIGHT') {
+  if (state.enemies.length > 0 && (state.phase === 'NIGHT' || state.phase === 'DAY')) {
     sharedEnemyGrid.rebuild(state.enemies);
   } else {
     sharedEnemyGrid.clear();

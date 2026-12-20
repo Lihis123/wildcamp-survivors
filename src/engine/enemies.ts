@@ -1,13 +1,16 @@
 import {
   ENEMY_ARCHETYPES_LIVE,
+  getAllAffixes,
   getAllBosses,
   getAllEnemies,
   getEnemyDef,
+  type AffixDef,
   type EnemyDef
 } from '../content/index';
 import { getElementMeta } from './elements';
 import { pick, randInt } from './rng';
 import type {
+  AffixId,
   EnemyArchetype,
   EnemyInstance,
   ElementType,
@@ -30,7 +33,8 @@ export function createEnemyInstance(
   element: ElementType,
   day: number,
   x: number,
-  y: number
+  y: number,
+  affixes: AffixId[] = []
 ): EnemyInstance {
   const def = getEnemyDef(archetype);
   const hpScale = 1 + (day - 1) * 0.24;
@@ -38,6 +42,13 @@ export function createEnemyInstance(
   const spdScale = 1 + Math.min(0.32, (day - 1) * 0.03);
   const elLabel = getElementMeta(element).name;
   const isBoss = Boolean(def.isBoss);
+  const bossDef = isBoss ? (def as EnemyDef & { specialCooldown?: number }) : undefined;
+
+  const baseMaxHp = Math.round(def.baseHp * hpScale);
+  const hasShielded = affixes.includes('shielded');
+  const hasHasted = affixes.includes('hasted');
+  const hasShifting = affixes.includes('shifting');
+  const maxShield = hasShielded ? Math.round(baseMaxHp * 0.45) : 0;
 
   return {
     id,
@@ -51,12 +62,12 @@ export function createEnemyInstance(
     vy: 0,
     radius: def.radius,
     height: def.height,
-    hp: Math.round(def.baseHp * hpScale),
-    maxHp: Math.round(def.baseHp * hpScale),
-    speed: def.speed * spdScale,
+    hp: baseMaxHp,
+    maxHp: baseMaxHp,
+    speed: def.speed * spdScale * (hasHasted ? 1.35 : 1),
     damage: Math.round(def.damage * dmgScale),
     attackRange: def.attackRange,
-    attackCooldown: 0.2,
+    attackCooldown: hasHasted ? 0.15 : 0.2,
     attackWindupTimer: 0,
     attackWindupDuration: 0,
     windupTargetKind: null,
@@ -71,11 +82,28 @@ export function createEnemyInstance(
     chargeDir: null,
     chargeWindup: 0,
     chargeHitIds: [],
+    affixes: affixes.slice(),
+    shield: maxShield,
+    maxShield,
+    shiftTimer: hasShifting ? 4.0 : 0,
+    bossPhase: 1,
+    specialTimer: bossDef?.specialCooldown ?? 5.5,
     isBoss
   };
 }
 
 function pickWeightedEnemy(rng: () => number, pool: readonly EnemyDef[]): EnemyDef {
+  let total = 0;
+  for (let i = 0; i < pool.length; i++) total += pool[i].weight;
+  let roll = rng() * total;
+  for (let i = 0; i < pool.length; i++) {
+    roll -= pool[i].weight;
+    if (roll <= 0) return pool[i];
+  }
+  return pool[0];
+}
+
+function pickWeightedAffix(rng: () => number, pool: readonly AffixDef[]): AffixDef {
   let total = 0;
   for (let i = 0; i < pool.length; i++) total += pool[i].weight;
   let roll = rng() * total;
@@ -96,6 +124,10 @@ export function generateNightWave(
   const regularPool = getAllEnemies().filter(
     (d) => !d.isBoss && d.minNight <= day && d.weight > 0
   );
+  const affixPool = day >= 2 ? getAllAffixes().filter((a) => a.minNight <= day && a.weight > 0) : [];
+  const eliteChance = day >= 2 ? Math.min(0.45, (day - 1) * 0.08) : 0;
+  const maxAffixes = day >= 6 ? 2 : 1;
+
   const cheapestCost = regularPool.reduce((min, d) => Math.min(min, d.cost), Infinity);
   const maxRegularSpawns = 160;
 
@@ -114,19 +146,35 @@ export function generateNightWave(
       const portal = map.portals[portalIndex];
       const element = portal.elements.length > 0 ? pick(rng, portal.elements) : 'neutral';
 
+      let affixes: AffixId[] | undefined;
+      if (affixPool.length > 0 && rng() < eliteChance) {
+        const picked: AffixId[] = [];
+        const available = affixPool.slice();
+        const count = maxAffixes === 2 && rng() < 0.4 ? 2 : 1;
+        for (let k = 0; k < count && available.length > 0; k++) {
+          const af = pickWeightedAffix(rng, available);
+          picked.push(af.id);
+          const rmIdx = available.indexOf(af);
+          if (rmIdx !== -1) available.splice(rmIdx, 1);
+        }
+        affixes = picked;
+      }
+
       const isSurgeStart = spawnIdx > 0 && spawnIdx % 6 === 0;
       const baseDelay = isSurgeStart ? 2.6 : Math.max(0.28, 0.95 - (day - 1) * 0.06);
       const delay = spawnIdx === 0 ? 0.35 : baseDelay;
-      queue.push({ delay, archetype: chosen.id, element, portalIndex });
+      queue.push({ delay, archetype: chosen.id, element, portalIndex, affixes });
       spawnIdx++;
     }
   }
 
-  // Boss director: spawn eligible bosses whose cadence matches this night
+  // Rotating Boss Director: pick 1 eligible boss matching cadence (Night 3/6/9/12...)
   const eligibleBosses = getAllBosses().filter(
     (b) => b.minNight <= day && day % b.bossCadence === 0
   );
-  for (const boss of eligibleBosses) {
+  if (eligibleBosses.length > 0) {
+    const bossIdx = (Math.max(1, Math.floor(day / 3)) - 1) % eligibleBosses.length;
+    const boss = eligibleBosses[bossIdx];
     const bossPortalIndex = randInt(rng, 0, portalCount - 1);
     const bossPortal = map.portals[bossPortalIndex];
     const bossElement =

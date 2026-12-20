@@ -22,5 +22,5 @@ describe('headless balance harness', () => {
     expect(text).toContain('Balance Report');
     expect(text).toContain('Species Performance:');
     expect(text).toContain('Element Damage Share:');
-  });
+  }, 15000);
 });

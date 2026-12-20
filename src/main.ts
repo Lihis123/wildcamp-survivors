@@ -7,10 +7,15 @@ import {
 } from './engine/save';
 import {
   FIXED_DT,
+  banishDraftSpecies,
   buyCampUpgrade,
   createNewGame,
   pickDraftCard,
+  pickDraftRelic,
   repairCamp,
+  rerollMorningDraft,
+  resolveDayEventOption,
+  skipMorningDraft,
   startRun,
   stepSimulation
 } from './engine/simulation';
@@ -54,6 +59,34 @@ const dialogs = new DialogsController({
     input.reset();
     pickDraftCard(state, cardId);
     syncPhaseDialogs();
+  },
+  onPickRelic: (relicId) => {
+    paused = false;
+    input.reset();
+    pickDraftRelic(state, relicId);
+    syncPhaseDialogs();
+  },
+  onRerollDraft: () => {
+    if (rerollMorningDraft(state)) {
+      dialogs.refreshDraft(state);
+    }
+  },
+  onBanishSpecies: (speciesId) => {
+    if (banishDraftSpecies(state, speciesId)) {
+      dialogs.refreshDraft(state);
+    }
+  },
+  onSkipDraft: () => {
+    if (skipMorningDraft(state)) {
+      dialogs.closeDraft();
+      paused = false;
+      input.reset();
+      syncPhaseDialogs();
+    }
+  },
+  onResolveEvent: (optionId) => {
+    resolveDayEventOption(state, optionId);
+    input.reset();
   },
   onBuyCampUpgrade: (id) => {
     if (buyCampUpgrade(state, id)) {
@@ -189,13 +222,21 @@ function frame(now: number): void {
   lastTime = now;
   const clampedDt = Math.min(0.05, Math.max(0, rawDt));
 
-  if (!paused && !dialogs.isPauseOpen && !dialogs.isCampOpen) {
+  if (!paused && !dialogs.isPauseOpen && !dialogs.isCampOpen && !dialogs.isEventOpen) {
     accumulator += clampedDt;
     while (accumulator >= FIXED_DT) {
       const inp = input.consumeInput();
       stepSimulation(state, inp, FIXED_DT);
       accumulator -= FIXED_DT;
       syncPhaseDialogs();
+      if (state.activeDayEventId && !dialogs.isEventOpen) {
+        const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId);
+        if (ev) {
+          input.reset();
+          dialogs.showDayEvent(state, ev);
+          break;
+        }
+      }
     }
   } else {
     // Advance ambient time slightly so campfire keeps breathing behind pause

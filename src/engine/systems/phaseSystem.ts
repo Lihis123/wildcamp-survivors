@@ -1,5 +1,5 @@
 import { applyDawnCampRecovery, applyDuskCampEffects } from '../camp';
-import { generateMorningDraft } from '../cards';
+import { generateDraftRelics, generateMorningDraft } from '../cards';
 import { generateNightWave } from '../enemies';
 import { emitGameEvent } from '../events';
 import { generateDynamicMap } from '../mapGen';
@@ -16,6 +16,7 @@ export function enterDusk(state: GameState): void {
   state.phase = 'DUSK';
   state.phaseTimer = DUSK_DURATION;
   state.phaseDuration = DUSK_DURATION;
+  state.activeDayEventId = null;
   applyDuskCampEffects(state.camp);
   for (const p of state.map.portals) {
     p.active = true;
@@ -98,6 +99,8 @@ export function beginNextMorning(state: GameState): void {
 
   const draftRng = mulberry32(hashSeed(state.runSeed, state.day * 997 + 3));
   state.draftCards = generateMorningDraft(state, draftRng);
+  state.draftRelics = generateDraftRelics(state, draftRng);
+  state.draftRerollsUsed = 0;
   state.phase = 'MORNING_DRAFT';
   state.phaseTimer = 0;
   state.phaseDuration = 0;
@@ -108,6 +111,11 @@ export const phaseSystem: SimulationSystem = {
   phases: ['DAY', 'DUSK', 'NIGHT', 'DAWN'],
   run(state, ctx) {
     if (state.phase === 'DAY') {
+      if (state.player.hp <= 0) {
+        state.phase = 'GAME_OVER';
+        state.gameOverReason = 'player';
+        return;
+      }
       state.phaseTimer -= ctx.dt;
       if (state.phaseTimer <= 0) {
         enterDusk(state);

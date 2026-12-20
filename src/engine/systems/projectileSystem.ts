@@ -58,8 +58,9 @@ function detonateProjectileSplash(
 
 export const projectileSystem: SimulationSystem = {
   name: 'projectile',
-  phases: ['NIGHT'],
+  phases: ['DAY', 'NIGHT'],
   run(state, ctx) {
+    if (state.projectiles.length === 0) return;
     const { dt, mods, enemyGrid } = ctx;
     const hitBuf: EnemyInstance[] = [];
 

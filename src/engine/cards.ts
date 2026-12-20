@@ -1,4 +1,4 @@
-import { getAllSpecies } from '../content/index';
+import { getAllRelics, getAllSpecies, getRelicDef } from '../content/index';
 import {
   MAX_PARTY_SIZE,
   computeCompanionStats,
@@ -6,19 +6,44 @@ import {
   getStageForLevel
 } from './companions';
 import { emitGameEvent } from './events';
-import { pick, shuffle } from './rng';
-import type { CompanionInstance, DraftCard, GameState } from './types';
+import { hashSeed, mulberry32, pick, shuffle } from './rng';
+import type {
+  CompanionInstance,
+  DraftCard,
+  EvolutionBranch,
+  GameState,
+  RelicId
+} from './types';
 
-function makeCard(state: GameState, speciesId: string, cardIdx: number): DraftCard {
+export const DRAFT_REROLL_BASE_COST = 12;
+export const DRAFT_REROLL_STEP = 8;
+export const MAX_BANISHES_PER_RUN = 3;
+export const DRAFT_SKIP_TIMBER = 20;
+export const DRAFT_SKIP_ESSENCE = 15;
+
+export function getDraftRerollCost(state: GameState): number {
+  return DRAFT_REROLL_BASE_COST + state.draftRerollsUsed * DRAFT_REROLL_STEP;
+}
+
+function makeCard(
+  state: GameState,
+  speciesId: string,
+  cardIdx: number,
+  branchOverride?: EvolutionBranch
+): DraftCard {
   const species = getSpeciesById(speciesId);
   const owned = state.companions.find((c) => c.speciesId === speciesId);
 
   if (owned) {
     const nextLevel = owned.level + 1;
-    const nextStats = computeCompanionStats(species, nextLevel);
+    const isBranching = nextLevel === 5 && Boolean(species.altStage3);
+    const branch: EvolutionBranch | undefined =
+      branchOverride ?? (isBranching ? 'a' : owned.evolutionBranch);
+    const nextStats = computeCompanionStats(species, nextLevel, branch);
     const willEvolve = nextStats.stage > owned.stage;
+    const alt = branch === 'b' && species.altStage3 ? species.altStage3 : undefined;
     return {
-      id: `card-d${state.day}-${cardIdx}-${speciesId}`,
+      id: `card-d${state.day}-${cardIdx}-${speciesId}${branch ? `-${branch}` : ''}`,
       speciesId,
       isUpgrade: true,
       currentLevel: owned.level,
@@ -27,12 +52,15 @@ function makeCard(state: GameState, speciesId: string, cardIdx: number): DraftCa
       currentFormName: owned.formName,
       nextFormName: nextStats.formName,
       nextStage: nextStats.stage,
+      evolutionBranch: branch,
       element: species.element,
       role: species.role,
       summary: willEvolve
-        ? `Evolves to ${nextStats.formName}! HP ${nextStats.maxHp}, DMG ${nextStats.damage}, upgraded attack.`
+        ? alt
+          ? `Branch B → ${alt.formName}! ${alt.summary} HP ${nextStats.maxHp}, DMG ${nextStats.damage}.`
+          : `Evolves to ${nextStats.formName}! HP ${nextStats.maxHp}, DMG ${nextStats.damage}, upgraded attack.`
         : `Lv.${owned.level} → Lv.${nextLevel}: HP ${nextStats.maxHp}, DMG ${nextStats.damage}.`,
-      burstName: species.burstName
+      burstName: alt ? alt.burstName : species.burstName
     };
   }
 
@@ -54,18 +82,37 @@ function makeCard(state: GameState, speciesId: string, cardIdx: number): DraftCa
   };
 }
 
+export function generateDraftRelics(state: GameState, rng: () => number): RelicId[] {
+  const shouldOffer =
+    state.companions.length >= MAX_PARTY_SIZE || (state.day >= 2 && state.day % 2 === 0);
+  if (!shouldOffer) return [];
+  const owned = new Set(state.relics);
+  const unowned = getAllRelics().filter((r) => !owned.has(r.id));
+  if (unowned.length === 0) return [];
+  return shuffle(rng, unowned)
+    .slice(0, 2)
+    .map((r) => r.id);
+}
+
 export function generateMorningDraft(state: GameState, rng: () => number): DraftCard[] {
   const allSpecies = getAllSpecies();
   const ownedIds = state.companions.map((c) => c.speciesId);
-  const unownedIds = allSpecies
+  const banished = new Set(state.banishedSpeciesIds ?? []);
+  const filteredUnowned = allSpecies
     .map((s) => s.id)
-    .filter((id) => !ownedIds.includes(id));
+    .filter((id) => !ownedIds.includes(id) && !banished.has(id));
+  // Fallback if every unowned species was banished
+  const unownedIds =
+    filteredUnowned.length > 0
+      ? filteredUnowned
+      : allSpecies.map((s) => s.id).filter((id) => !ownedIds.includes(id));
 
   let chosenIds: string[] = [];
 
   if (ownedIds.length === 0) {
-    // Day 1 starter draft: pick 3 distinct elements for variety
-    const shuffled = shuffle(rng, allSpecies);
+    const starterPool = allSpecies.filter((s) => !banished.has(s.id));
+    const pool = starterPool.length >= 3 ? starterPool : allSpecies;
+    const shuffled = shuffle(rng, pool);
     const usedElements = new Set<string>();
     for (const s of shuffled) {
       if (chosenIds.length >= 3) break;
@@ -99,6 +146,25 @@ export function generateMorningDraft(state: GameState, rng: () => number): Draft
     }
   }
 
+  // Branching Stage-3 evolution offer: if an offered owned companion is at Lv.4 with altStage3,
+  // present BOTH Path A and Path B in the 3-card draft!
+  const cards: DraftCard[] = [];
+  const branchComp = state.companions.find(
+    (c) =>
+      c.level === 4 &&
+      chosenIds.includes(c.speciesId) &&
+      Boolean(getSpeciesById(c.speciesId).altStage3)
+  );
+  if (branchComp) {
+    cards.push(makeCard(state, branchComp.speciesId, 0, 'a'));
+    cards.push(makeCard(state, branchComp.speciesId, 1, 'b'));
+    const otherId = chosenIds.find((id) => id !== branchComp.speciesId);
+    if (otherId) {
+      cards.push(makeCard(state, otherId, 2));
+    }
+    return cards;
+  }
+
   return chosenIds.map((id, i) => makeCard(state, id, i));
 }
 
@@ -107,10 +173,11 @@ export function createCompanionInstance(
   speciesId: string,
   level: number,
   x: number,
-  y: number
+  y: number,
+  evolutionBranch?: EvolutionBranch
 ): CompanionInstance {
   const species = getSpeciesById(speciesId);
-  const stats = computeCompanionStats(species, level);
+  const stats = computeCompanionStats(species, level, evolutionBranch);
   return {
     id,
     speciesId,
@@ -118,6 +185,7 @@ export function createCompanionInstance(
     role: species.role,
     level,
     stage: stats.stage,
+    evolutionBranch,
     formName: stats.formName,
     x,
     y,
@@ -153,7 +221,10 @@ export function applyDraftCard(
     const prevStage = existing.stage;
     const wasFainted = existing.fainted;
     existing.level += 1;
-    const stats = computeCompanionStats(species, existing.level);
+    if (existing.level >= 5 && card.evolutionBranch) {
+      existing.evolutionBranch = card.evolutionBranch;
+    }
+    const stats = computeCompanionStats(species, existing.level, existing.evolutionBranch);
     existing.stage = stats.stage;
     existing.formName = stats.formName;
     existing.maxHp = stats.maxHp;
@@ -236,9 +307,105 @@ export function applyDraftCard(
 
   state.stats.cardsPicked += 1;
   state.draftCards = [];
+  state.draftRelics = [];
+  state.draftRerollsUsed = 0;
   state.phase = 'DAY';
   state.phaseTimer = dayDuration;
   state.phaseDuration = dayDuration;
+  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  return true;
+}
+
+export function rerollMorningDraft(state: GameState): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  const cost = getDraftRerollCost(state);
+  if (state.resources.essence < cost) return false;
+
+  state.resources.essence -= cost;
+  state.draftRerollsUsed += 1;
+  const rng = mulberry32(
+    hashSeed(state.runSeed, state.day * 997 + state.draftRerollsUsed * 313 + 7)
+  );
+  state.draftCards = generateMorningDraft(state, rng);
+  state.draftRelics = generateDraftRelics(state, rng);
+  return true;
+}
+
+export function banishDraftSpecies(state: GameState, speciesId: string): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (state.banishedSpeciesIds.length >= MAX_BANISHES_PER_RUN) return false;
+  if (state.companions.some((c) => c.speciesId === speciesId)) return false;
+  if (state.banishedSpeciesIds.includes(speciesId)) return false;
+
+  state.banishedSpeciesIds.push(speciesId);
+  const idx = state.draftCards.findIndex((c) => c.speciesId === speciesId && !c.isUpgrade);
+  if (idx !== -1) {
+    const existingIds = new Set(state.draftCards.map((c) => c.speciesId));
+    const banished = new Set(state.banishedSpeciesIds);
+    const replacement = getAllSpecies().find(
+      (s) => !existingIds.has(s.id) && !banished.has(s.id)
+    );
+    if (replacement) {
+      state.draftCards[idx] = makeCard(state, replacement.id, idx + 10);
+    } else {
+      state.draftCards.splice(idx, 1);
+    }
+  }
+  return true;
+}
+
+export function skipMorningDraft(state: GameState, dayDuration = 35): boolean {
+  if (state.phase !== 'MORNING_DRAFT' || state.companions.length === 0) return false;
+  state.resources.timber += DRAFT_SKIP_TIMBER;
+  state.resources.essence += DRAFT_SKIP_ESSENCE;
+  state.draftCards = [];
+  state.draftRelics = [];
+  state.draftRerollsUsed = 0;
+  state.phase = 'DAY';
+  state.phaseTimer = dayDuration;
+  state.phaseDuration = dayDuration;
+  state.floatingTexts.push({
+    id: `ft-${state.nextEntityId++}`,
+    text: `SKIPPED! +${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E`,
+    x: state.player.x,
+    y: state.player.y,
+    z: state.player.height + 24,
+    color: '#ffe066',
+    scale: 1.18,
+    life: 1.3,
+    maxLife: 1.3,
+    priority: 'high'
+  });
+  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  return true;
+}
+
+export function pickDraftRelic(state: GameState, relicId: RelicId, dayDuration = 35): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.draftRelics.includes(relicId)) return false;
+  const def = getRelicDef(relicId);
+  if (!def) return false;
+  if (!state.relics.includes(relicId)) {
+    state.relics.push(relicId);
+  }
+  state.draftCards = [];
+  state.draftRelics = [];
+  state.draftRerollsUsed = 0;
+  state.phase = 'DAY';
+  state.phaseTimer = dayDuration;
+  state.phaseDuration = dayDuration;
+  state.floatingTexts.push({
+    id: `ft-${state.nextEntityId++}`,
+    text: `RELIC: ${def.name}!`,
+    x: state.player.x,
+    y: state.player.y,
+    z: state.player.height + 24,
+    color: '#ffe066',
+    scale: 1.25,
+    life: 1.4,
+    maxLife: 1.4,
+    priority: 'high'
+  });
   emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
   return true;
 }

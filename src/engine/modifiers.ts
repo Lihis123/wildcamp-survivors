@@ -1,4 +1,5 @@
 import { getAllCampUpgrades, getRelicDef } from '../content/index';
+import { computeActiveSynergies } from './synergies';
 import type {
   GameState,
   Modifier,
@@ -91,7 +92,14 @@ export function collectActiveModifiers(state: GameState): Modifier[] {
     }
   }
 
-  // 4. Explicit run modifiers
+  // 4. Active elemental & role synergies
+  const synergies = computeActiveSynergies(state);
+  for (let i = 0; i < synergies.length; i++) {
+    const mods = synergies[i].def.modifiers;
+    for (let j = 0; j < mods.length; j++) result.push(mods[j]);
+  }
+
+  // 5. Explicit run modifiers
   if (state.modifiers) {
     for (let i = 0; i < state.modifiers.length; i++) result.push(state.modifiers[i]);
   }

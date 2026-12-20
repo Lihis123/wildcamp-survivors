@@ -66,7 +66,7 @@ export const companionSystem: SimulationSystem = {
     }
 
     const combatTargets: (EnemyInstance | null)[] = new Array(activeCount).fill(null);
-    if (state.phase === 'NIGHT' && state.enemies.length > 0) {
+    if ((state.phase === 'NIGHT' || state.phase === 'DAY') && state.enemies.length > 0) {
       const engageRadius = state.rallyPoint ? 340 : 410;
       const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
       const packBuf: EnemyInstance[] = [];

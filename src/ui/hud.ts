@@ -1,5 +1,7 @@
+import { getRelicDef } from '../content/index';
 import { hasAnyAffordableCampAction } from '../engine/camp';
 import { getElementMeta } from '../engine/elements';
+import { computeActiveSynergies } from '../engine/synergies';
 import type { GameState } from '../engine/types';
 
 interface PartySlotRefs {
@@ -133,14 +135,20 @@ export class HudController {
     const boss = state.enemies.find((e) => e.isBoss);
     if (boss) {
       this.bossWrap.hidden = false;
-      this.bossName.textContent = boss.name;
+      this.bossName.textContent =
+        boss.bossPhase === 2 ? `${boss.name} · ENRAGED` : boss.name;
       this.bossBar.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.bossWrap.hidden = true;
     }
 
-    // Active shrine buffs
-    const buffSig = state.wave.activeBuffs.map((b) => b.label).join('|');
+    // Active shrine buffs, synergies, and relics
+    const activeSyns = computeActiveSynergies(state);
+    const buffSig = [
+      state.wave.activeBuffs.map((b) => b.label).join('|'),
+      activeSyns.map((s) => s.def.id).join('|'),
+      state.relics.join('|')
+    ].join('#');
     if (buffSig !== this.lastBuffSig) {
       this.lastBuffSig = buffSig;
       this.buffRow.replaceChildren();
@@ -153,6 +161,22 @@ export class HudController {
           chip.style.borderColor = elMeta.color;
           chip.style.color = elMeta.light;
         }
+        this.buffRow.appendChild(chip);
+      }
+      for (const syn of activeSyns) {
+        const chip = document.createElement('span');
+        chip.className = 'buff-chip buff-synergy';
+        chip.textContent = syn.def.name;
+        chip.title = syn.def.description;
+        this.buffRow.appendChild(chip);
+      }
+      if (state.relics.length > 0) {
+        const chip = document.createElement('span');
+        chip.className = 'buff-chip buff-relic';
+        chip.textContent = `Relics: ${state.relics.length}`;
+        chip.title = state.relics
+          .map((id) => getRelicDef(id)?.name ?? id)
+          .join(', ');
         this.buffRow.appendChild(chip);
       }
     }

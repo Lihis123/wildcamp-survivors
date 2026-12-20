@@ -1,4 +1,5 @@
 import {
+  defineAffix,
   defineBiome,
   defineBoss,
   defineCampUpgrade,
@@ -6,7 +7,8 @@ import {
   defineEnemy,
   defineRelic,
   defineSpecies,
-  defineStatus
+  defineStatus,
+  defineSynergy
 } from './registry';
 import type { AbilitySpec, CampStructure } from '../engine/types';
 
@@ -319,7 +321,39 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: FIRE_BURST
+    burst: FIRE_BURST,
+    altStage3: {
+      formName: 'Pyroclast',
+      burstName: 'Magma Barrage',
+      summary: 'Launches heavy volcanic mortars with massive burn splash.',
+      damageMult: 1.18,
+      cooldownMult: 1.12,
+      rangeBonus: 30,
+      attack: {
+        effects: [
+          {
+            type: 'lob',
+            flightTime: 0.52,
+            spawnZ: 20,
+            radius: 14,
+            damageMult: 1.25,
+            splashRadius: 118,
+            status: { id: 'burn', potencyMult: 0.35 },
+            onLandZone: {
+              kind: 'burn',
+              radiusMult: 0.85,
+              duration: 2.8,
+              initialTick: 0.35,
+              tickInterval: 0.5,
+              powerMult: 0.28,
+              status: { id: 'burn', potencyMult: 0.28 },
+              elementOverride: 'fire'
+            }
+          }
+        ]
+      },
+      burst: FIRE_BURST
+    }
   });
 
   defineSpecies({
@@ -355,7 +389,42 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: WATER_BURST
+    burst: WATER_BURST,
+    altStage3: {
+      formName: 'Maelstrom',
+      burstName: 'Abyssal Vortex',
+      summary: 'Releases crushing whirlpool novas that chill and push packs back.',
+      hpMult: 1.15,
+      damageMult: 1.08,
+      attack: {
+        effects: [
+          {
+            type: 'nova',
+            origin: 'target',
+            radius: 112,
+            damageMult: 1.05,
+            knockback: 22,
+            status: { id: 'slow' },
+            vfxKind: 'ring'
+          },
+          {
+            type: 'zone',
+            origin: 'target',
+            zone: {
+              kind: 'chill',
+              radius: 95,
+              duration: 2.2,
+              initialTick: 0.35,
+              tickInterval: 0.5,
+              powerMult: 0.25,
+              status: { id: 'slow' },
+              elementOverride: 'water'
+            }
+          }
+        ]
+      },
+      burst: WATER_BURST
+    }
   });
 
   defineSpecies({
@@ -400,7 +469,32 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: GRASS_BURST
+    burst: GRASS_BURST,
+    altStage3: {
+      formName: 'Sylvanox',
+      burstName: 'Briar Sanctuary',
+      summary: 'Calls thorn novas around enemies while restoring ally HP.',
+      damageMult: 1.2,
+      hpMult: 1.1,
+      attack: {
+        effects: [
+          {
+            type: 'nova',
+            origin: 'target',
+            radius: 108,
+            damageMult: 1.1,
+            status: { id: 'slow' },
+            vfxKind: 'ring'
+          },
+          {
+            type: 'heal',
+            playerFlat: 6,
+            allyPct: 0.04
+          }
+        ]
+      },
+      burst: GRASS_BURST
+    }
   });
 
   defineSpecies({
@@ -434,7 +528,31 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: ELECTRIC_BURST
+    burst: ELECTRIC_BURST,
+    altStage3: {
+      formName: 'Arcstriker',
+      burstName: 'Rail Tempest',
+      summary: 'Fires a fan of 3 piercing lightning bolts that stun targets.',
+      damageMult: 1.22,
+      rangeBonus: 40,
+      attack: {
+        effects: [
+          {
+            type: 'projectile',
+            count: 3,
+            spread: 0.22,
+            speed: 560,
+            radius: 10,
+            damageMult: 0.85,
+            pierce: 2,
+            life: 0.72,
+            status: { id: 'stun' },
+            spawnZ: 16
+          }
+        ]
+      },
+      burst: ELECTRIC_BURST
+    }
   });
 
   defineSpecies({
@@ -468,7 +586,33 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: EARTH_BURST
+    burst: EARTH_BURST,
+    altStage3: {
+      formName: 'Monolith',
+      burstName: 'Aegis Quake',
+      summary: 'Every slam fortifies Main Camp shield while stunning enemies.',
+      hpMult: 1.25,
+      attack: {
+        effects: [
+          {
+            type: 'nova',
+            origin: 'caster',
+            radius: 165,
+            damageMult: 0.95,
+            knockback: 26,
+            status: { id: 'stun' },
+            vfxKind: 'ring',
+            vfxLife: 0.38
+          },
+          {
+            type: 'shield',
+            campFlat: 8,
+            maxPctOfCampMaxHp: 0.55
+          }
+        ]
+      },
+      burst: EARTH_BURST
+    }
   });
 
   defineSpecies({
@@ -501,7 +645,31 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: FIRE_BURST
+    burst: FIRE_BURST,
+    altStage3: {
+      formName: 'Sunflare',
+      burstName: 'Solar Storm',
+      summary: 'Sweeps the sky with 4 rapid piercing flame feathers.',
+      damageMult: 1.15,
+      cooldownMult: 0.85,
+      attack: {
+        effects: [
+          {
+            type: 'projectile',
+            count: 4,
+            spread: 0.22,
+            speed: 480,
+            radius: 10,
+            damageMult: 0.55,
+            pierce: 1,
+            life: 0.78,
+            status: { id: 'burn', potencyMult: 0.28 },
+            spawnZ: 24
+          }
+        ]
+      },
+      burst: FIRE_BURST
+    }
   });
 
   defineSpecies({
@@ -544,7 +712,34 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: WATER_BURST
+    burst: WATER_BURST,
+    altStage3: {
+      formName: 'Permafrost',
+      burstName: 'Glacial Nova',
+      summary: 'Deep-freezes enemies around the target with crisp chill blasts.',
+      damageMult: 1.2,
+      hpMult: 1.12,
+      attack: {
+        effects: [
+          {
+            type: 'nova',
+            origin: 'target',
+            radius: 132,
+            damageMult: 1.05,
+            status: { id: 'slow' },
+            vfxKind: 'ring',
+            vfxLife: 0.36
+          },
+          {
+            type: 'applyStatus',
+            origin: 'target',
+            radius: 132,
+            status: { id: 'stun', duration: 0.45 }
+          }
+        ]
+      },
+      burst: WATER_BURST
+    }
   });
 
   defineSpecies({
@@ -592,7 +787,40 @@ export function registerDefaultContent(): void {
         }
       ]
     },
-    burst: GRASS_BURST
+    burst: GRASS_BURST,
+    altStage3: {
+      formName: 'Grovewarden',
+      burstName: 'Verdant Bastion',
+      summary: 'Cleaves foes while blooming a healing grove around itself.',
+      hpMult: 1.2,
+      attack: {
+        effects: [
+          {
+            type: 'nova',
+            origin: 'caster',
+            radius: 155,
+            damageMult: 0.95,
+            status: { id: 'slow' },
+            vfxKind: 'ring',
+            vfxLife: 0.34
+          },
+          {
+            type: 'zone',
+            origin: 'caster',
+            zone: {
+              kind: 'heal',
+              radius: 112,
+              duration: 2.8,
+              initialTick: 0.4,
+              tickInterval: 0.5,
+              powerFlat: 9,
+              uniquePerSource: true
+            }
+          }
+        ]
+      },
+      burst: GRASS_BURST
+    }
   });
 
   // ---- Enemies & Bosses ----
@@ -748,12 +976,75 @@ export function registerDefaultContent(): void {
     cost: 18,
     minNight: 3,
     bossCadence: 3,
+    specialKind: 'nova_slam',
+    specialCooldown: 5.5,
+    phase2Threshold: 0.5,
     weight: 10,
     tags: ['boss', 'heavy'],
     targetPriority: 'nearest_ally_or_camp',
     aggroRadius: 320,
     attackMode: 'melee',
     visual: { shape: 'brute', crown: true }
+  });
+
+  defineBoss({
+    id: 'broodmother',
+    archetype: 'broodmother',
+    name: 'Hive Broodmother',
+    baseHp: 520,
+    speed: 60,
+    damage: 26,
+    radius: 36,
+    height: 68,
+    attackRange: 210,
+    attackCooldown: 1.75,
+    attackWindup: 0.38,
+    burstReward: 34,
+    essenceReward: 50,
+    cost: 18,
+    minNight: 3,
+    bossCadence: 3,
+    specialKind: 'summon_pack',
+    specialCooldown: 6.5,
+    phase2Threshold: 0.5,
+    weight: 10,
+    tags: ['boss', 'summoner'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 340,
+    attackMode: 'projectile',
+    projectileSpeed: 280,
+    projectileRadius: 10,
+    projectileLife: 1.4,
+    visual: { shape: 'sac', crown: true }
+  });
+
+  defineBoss({
+    id: 'storm_colossus',
+    archetype: 'storm_colossus',
+    name: 'Storm Colossus',
+    baseHp: 610,
+    speed: 72,
+    damage: 30,
+    radius: 35,
+    height: 78,
+    attackRange: 66,
+    attackCooldown: 1.45,
+    attackWindup: 0.4,
+    aoeSlamRadius: 96,
+    burstReward: 38,
+    essenceReward: 55,
+    cost: 20,
+    minNight: 3,
+    bossCadence: 3,
+    specialKind: 'elemental_barrage',
+    specialCooldown: 5.0,
+    phase2Threshold: 0.5,
+    weight: 10,
+    tags: ['boss', 'ranged'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 360,
+    attackMode: 'melee',
+    visual: { shape: 'horned', crown: true }
   });
 
   // ---- Biomes ----
@@ -1047,5 +1338,217 @@ export function registerDefaultContent(): void {
         state.resources.essence += 1;
       }
     }
+  });
+
+  defineRelic({
+    id: 'thorn_crown',
+    name: 'Thorn Crown',
+    description: 'Main Camp reflects +12 extra thorn damage to attackers.',
+    rarity: 'rare',
+    modifiers: [{ source: 'relic:thorn_crown', stat: 'campThorns', add: 12 }]
+  });
+
+  defineRelic({
+    id: 'storm_capacitor',
+    name: 'Storm Capacitor',
+    description: '+25% Burst charge gain; triggering Burst grants +10 Essence.',
+    rarity: 'rare',
+    modifiers: [{ source: 'relic:storm_capacitor', stat: 'burstGain', mult: 1.25 }],
+    hooks: {
+      onBurst: (state) => {
+        state.resources.essence += 10;
+      }
+    }
+  });
+
+  defineRelic({
+    id: 'frost_lens',
+    name: 'Frost Lens',
+    description: 'Water companions deal +15% DMG; Ranged & AoE gain +30 range.',
+    rarity: 'common',
+    modifiers: [
+      { source: 'relic:frost_lens', stat: 'damage', mult: 1.15, filter: { element: 'water' } },
+      { source: 'relic:frost_lens', stat: 'range', add: 30, filter: { role: 'ranged' } },
+      { source: 'relic:frost_lens', stat: 'range', add: 30, filter: { role: 'aoe' } }
+    ]
+  });
+
+  defineRelic({
+    id: 'verdant_heart',
+    name: 'Verdant Heart',
+    description: '+5 Day / +2 Night camp aura heal; reviving an ally heals Trainer +15 HP.',
+    rarity: 'rare',
+    modifiers: [
+      { source: 'relic:verdant_heart', stat: 'dayHealRate', add: 5 },
+      { source: 'relic:verdant_heart', stat: 'nightHealRate', add: 2 }
+    ],
+    hooks: {
+      onRevive: (state) => {
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 15);
+      }
+    }
+  });
+
+  defineRelic({
+    id: 'wind_cloak',
+    name: 'Wind Cloak',
+    description: '-25% Dash cooldown; dashing grants +5 Burst charge.',
+    rarity: 'common',
+    modifiers: [{ source: 'relic:wind_cloak', stat: 'dashCooldown', mult: 0.75 }],
+    hooks: {
+      onDash: (state) => {
+        state.burstCharge = Math.min(state.burstMax, state.burstCharge + 5);
+      }
+    }
+  });
+
+  defineRelic({
+    id: 'war_banner',
+    name: 'War Banner',
+    description: 'All companions deal +15% damage.',
+    rarity: 'epic',
+    modifiers: [{ source: 'relic:war_banner', stat: 'damage', mult: 1.15 }]
+  });
+
+  defineRelic({
+    id: 'executioner_fang',
+    name: 'Executioner Fang',
+    description: 'Strikers deal +20% damage; defeating an enemy heals Trainer +1 HP.',
+    rarity: 'rare',
+    modifiers: [
+      { source: 'relic:executioner_fang', stat: 'damage', mult: 1.2, filter: { role: 'striker' } }
+    ],
+    hooks: {
+      onKill: (state) => {
+        if (state.player.hp > 0) {
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + 1);
+        }
+      }
+    }
+  });
+
+  defineRelic({
+    id: 'timber_axe',
+    name: 'Timber Axe',
+    description: 'Collect +35% more Timber from pickups.',
+    rarity: 'common',
+    modifiers: [{ source: 'relic:timber_axe', stat: 'timberGain', mult: 1.35 }]
+  });
+
+  // ---- Elemental & Role Synergies ----
+  defineSynergy({
+    id: 'syn_fire_2',
+    name: 'Blaze Bond',
+    description: '2+ Fire: +20% Fire DMG',
+    match: { element: 'fire' },
+    threshold: 2,
+    modifiers: [{ source: 'synergy:blaze_bond', stat: 'damage', mult: 1.2, filter: { element: 'fire' } }]
+  });
+  defineSynergy({
+    id: 'syn_water_2',
+    name: 'Tidal Flow',
+    description: '2+ Water: +15% Water ATK/Move SPD',
+    match: { element: 'water' },
+    threshold: 2,
+    modifiers: [
+      { source: 'synergy:tidal_flow', stat: 'attackSpeed', mult: 1.15, filter: { element: 'water' } },
+      { source: 'synergy:tidal_flow', stat: 'moveSpeed', mult: 1.15, filter: { element: 'water' } }
+    ]
+  });
+  defineSynergy({
+    id: 'syn_grass_2',
+    name: 'Living Canopy',
+    description: '2+ Grass: +4 Day / +2 Night Heal Aura',
+    match: { element: 'grass' },
+    threshold: 2,
+    modifiers: [
+      { source: 'synergy:living_canopy', stat: 'dayHealRate', add: 4 },
+      { source: 'synergy:living_canopy', stat: 'nightHealRate', add: 2 }
+    ]
+  });
+  defineSynergy({
+    id: 'syn_electric_2',
+    name: 'Overcharge',
+    description: '2+ Electric: +20% Burst Gain',
+    match: { element: 'electric' },
+    threshold: 2,
+    modifiers: [{ source: 'synergy:overcharge', stat: 'burstGain', mult: 1.2 }]
+  });
+  defineSynergy({
+    id: 'syn_earth_2',
+    name: 'Stone Bastion',
+    description: '2+ Earth: -15% Camp DMG Taken',
+    match: { element: 'earth' },
+    threshold: 2,
+    modifiers: [{ source: 'synergy:stone_bastion', stat: 'campDamageTaken', mult: 0.85 }]
+  });
+  defineSynergy({
+    id: 'syn_tank_2',
+    name: 'Iron Wall',
+    description: '2+ Tanks: -15% Camp DMG Taken, +8 Thorns',
+    match: { role: 'tank' },
+    threshold: 2,
+    modifiers: [
+      { source: 'synergy:iron_wall', stat: 'campDamageTaken', mult: 0.85 },
+      { source: 'synergy:iron_wall', stat: 'campThorns', add: 8 }
+    ]
+  });
+  defineSynergy({
+    id: 'syn_striker_2',
+    name: 'Vanguard',
+    description: '2+ Strikers: +15% Striker DMG',
+    match: { role: 'striker' },
+    threshold: 2,
+    modifiers: [{ source: 'synergy:vanguard', stat: 'damage', mult: 1.15, filter: { role: 'striker' } }]
+  });
+  defineSynergy({
+    id: 'syn_aoe_2',
+    name: 'Bombardment',
+    description: '2+ AoE: +35 AoE Range',
+    match: { role: 'aoe' },
+    threshold: 2,
+    modifiers: [{ source: 'synergy:bombardment', stat: 'range', add: 35, filter: { role: 'aoe' } }]
+  });
+
+  // ---- Elite Affixes ----
+  defineAffix({
+    id: 'shielded',
+    name: 'Shielded',
+    color: '#6ec8ff',
+    description: 'Starts with an energy shield equal to 45% Max HP.',
+    minNight: 2,
+    weight: 24
+  });
+  defineAffix({
+    id: 'hasted',
+    name: 'Hasted',
+    color: '#ffe066',
+    description: 'Moves 35% faster and attacks 25% quicker.',
+    minNight: 2,
+    weight: 24
+  });
+  defineAffix({
+    id: 'splitting',
+    name: 'Splitting',
+    color: '#9ee899',
+    description: 'Splits into 2 mini Mites on defeat.',
+    minNight: 3,
+    weight: 18
+  });
+  defineAffix({
+    id: 'vampiric',
+    name: 'Vampiric',
+    color: '#ff6b8b',
+    description: 'Heals for 30% of damage dealt.',
+    minNight: 3,
+    weight: 18
+  });
+  defineAffix({
+    id: 'shifting',
+    name: 'Shifting',
+    color: '#d6a4f0',
+    description: 'Cycles element every 4 seconds.',
+    minNight: 4,
+    weight: 16
   });
 }

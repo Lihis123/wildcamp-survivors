@@ -4,8 +4,9 @@ import type { SimulationSystem } from './types';
 
 export const zoneSystem: SimulationSystem = {
   name: 'zone',
-  phases: ['NIGHT'],
+  phases: ['DAY', 'NIGHT'],
   run(state, ctx) {
+    if (state.zones.length === 0) return;
     const { dt, enemyGrid } = ctx;
     const hitBuf: EnemyInstance[] = [];
 

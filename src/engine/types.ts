@@ -60,6 +60,38 @@ export type StatusId = 'burn' | 'slow' | 'stun' | (string & {});
 
 export type RelicId = string;
 
+export type AffixId =
+  | 'shielded'
+  | 'splitting'
+  | 'hasted'
+  | 'vampiric'
+  | 'shifting'
+  | (string & {});
+
+export type EvolutionBranch = 'a' | 'b';
+
+export type DayEventKind = 'merchant' | 'wounded_ally' | 'blessing_altar' | 'elite_cache';
+
+export interface DayEventOption {
+  id: string;
+  label: string;
+  desc: string;
+  costTimber?: number;
+  costEssence?: number;
+}
+
+export interface DayEvent {
+  id: string;
+  kind: DayEventKind;
+  x: number;
+  y: number;
+  radius: number;
+  title: string;
+  description: string;
+  options: DayEventOption[];
+  resolved: boolean;
+}
+
 export type StatusStackRule =
   | 'refresh'
   | 'max_potency_refresh'
@@ -399,6 +431,7 @@ export interface CompanionInstance {
   role: CompanionRole;
   level: number;
   stage: 1 | 2 | 3;
+  evolutionBranch?: EvolutionBranch;
   formName: string;
   x: number;
   y: number;
@@ -451,6 +484,12 @@ export interface EnemyInstance {
   chargeDir: Vec2 | null;
   chargeWindup: number;
   chargeHitIds: string[];
+  affixes: AffixId[];
+  shield: number;
+  maxShield: number;
+  shiftTimer: number;
+  bossPhase: 1 | 2;
+  specialTimer: number;
   isBoss: boolean;
 }
 
@@ -546,6 +585,8 @@ export interface Shrine {
   progress: number;
   captured: boolean;
   buffLabel: string;
+  guarded?: boolean;
+  guardiansSpawned?: boolean;
 }
 
 export interface Pickup {
@@ -609,6 +650,7 @@ export interface MapData {
   portals: SpawnPortal[];
   pickups: Pickup[];
   shrines: Shrine[];
+  dayEvents: DayEvent[];
   navGrid: NavGrid;
 }
 
@@ -622,6 +664,7 @@ export interface DraftCard {
   currentFormName: string | null;
   nextFormName: string;
   nextStage: 1 | 2 | 3;
+  evolutionBranch?: EvolutionBranch;
   element: ElementType;
   role: CompanionRole;
   summary: string;
@@ -633,6 +676,7 @@ export interface WaveSpawnEntry {
   archetype: EnemyArchetype;
   element: ElementType;
   portalIndex: number;
+  affixes?: AffixId[];
 }
 
 export interface WaveBuff {
@@ -688,6 +732,10 @@ export interface GameState {
   map: MapData;
   wave: WaveState;
   draftCards: DraftCard[];
+  draftRelics: RelicId[];
+  banishedSpeciesIds: string[];
+  draftRerollsUsed: number;
+  activeDayEventId: string | null;
   rallyPoint: Vec2 | null;
   focusTargetId: string | null;
   resources: ResourceStock;

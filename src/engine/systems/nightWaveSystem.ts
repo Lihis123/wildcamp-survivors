@@ -28,7 +28,8 @@ export const nightWaveSystem: SimulationSystem = {
           entry.element,
           state.day,
           sx,
-          sy
+          sy,
+          entry.affixes
         );
         state.enemies.push(enemy);
         ctx.enemyGrid.insert(enemy);

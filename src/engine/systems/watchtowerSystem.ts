@@ -4,7 +4,7 @@ import type { SimulationSystem } from './types';
 
 export const watchtowerSystem: SimulationSystem = {
   name: 'watchtower',
-  phases: ['NIGHT'],
+  phases: ['DAY', 'NIGHT'],
   run(state, ctx) {
     const towerLv = state.camp.upgrades.watchtower ?? 0;
     if (towerLv <= 0 || state.enemies.length === 0) return;
