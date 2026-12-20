@@ -1,6 +1,6 @@
 import { getElementMeta } from './elements';
 import { createEnemyInstance } from './enemies';
-import { acquireProjectile } from './pool';
+import { acquireEffect, acquireProjectile } from './pool';
 import type { SpatialHash } from './spatialHash';
 import { applyStatus } from './statuses';
 import type {
@@ -255,19 +255,21 @@ export function executeEffects(
         const statusSpec = activeStatusForStage(eff.status, ctx.stage);
         const vfxRadius = resolveStageValue(eff.vfxRadius, ctx.stage, 40);
         const vfxLife = eff.vfxLife ?? 0.24;
-        state.effects.push({
-          id: `fx-${state.nextEntityId++}`,
-          kind: eff.vfxKind ?? 'slash',
-          x: ctx.target.x,
-          y: ctx.target.y,
-          z: 14,
-          targetX: ctx.x,
-          targetY: ctx.y,
-          color: eff.vfxColor ?? elMeta.light,
-          radius: vfxRadius,
-          life: vfxLife,
-          maxLife: vfxLife
-        });
+        state.effects.push(
+          acquireEffect({
+            id: `fx-${state.nextEntityId++}`,
+            kind: eff.vfxKind ?? 'slash',
+            x: ctx.target.x,
+            y: ctx.target.y,
+            z: 14,
+            targetX: ctx.x,
+            targetY: ctx.y,
+            color: eff.vfxColor ?? elMeta.light,
+            radius: vfxRadius,
+            life: vfxLife,
+            maxLife: vfxLife
+          })
+        );
         ops.dealDamageToEnemy(state, ctx.target, dmg, ctx.element, statusSpec, dmgMeta);
         break;
       }
@@ -293,19 +295,21 @@ export function executeEffects(
             .slice(0, bounces);
           for (let b = 0; b < sorted.length; b++) {
             const e = sorted[b];
-            state.effects.push({
-              id: `fx-${state.nextEntityId++}`,
-              kind: 'lightning',
-              x: ctx.x,
-              y: ctx.y,
-              z: startZ,
-              targetX: e.x,
-              targetY: e.y,
-              color: vfxColor,
-              radius: vfxRadius,
-              life: vfxLife,
-              maxLife: vfxLife
-            });
+            state.effects.push(
+              acquireEffect({
+                id: `fx-${state.nextEntityId++}`,
+                kind: 'lightning',
+                x: ctx.x,
+                y: ctx.y,
+                z: startZ,
+                targetX: e.x,
+                targetY: e.y,
+                color: vfxColor,
+                radius: vfxRadius,
+                life: vfxLife,
+                maxLife: vfxLife
+              })
+            );
             ops.dealDamageToEnemy(
               state,
               e,
@@ -326,19 +330,21 @@ export function executeEffects(
           let currDmg = baseDmg;
           for (let b = 0; b < bounces && currTarget; b++) {
             visited.add(currTarget.id);
-            state.effects.push({
-              id: `fx-${state.nextEntityId++}`,
-              kind: 'lightning',
-              x: currX,
-              y: currY,
-              z: startZ,
-              targetX: currTarget.x,
-              targetY: currTarget.y,
-              color: vfxColor,
-              radius: vfxRadius,
-              life: vfxLife,
-              maxLife: vfxLife
-            });
+            state.effects.push(
+              acquireEffect({
+                id: `fx-${state.nextEntityId++}`,
+                kind: 'lightning',
+                x: currX,
+                y: currY,
+                z: startZ,
+                targetX: currTarget.x,
+                targetY: currTarget.y,
+                color: vfxColor,
+                radius: vfxRadius,
+                life: vfxLife,
+                maxLife: vfxLife
+              })
+            );
             ops.dealDamageToEnemy(
               state,
               currTarget,
@@ -374,17 +380,19 @@ export function executeEffects(
         const radius = resolveStageValue(eff.radius, ctx.stage, 100);
         const vfxRadius = resolveStageValue(eff.vfxRadius, ctx.stage, radius);
         const vfxLife = eff.vfxLife ?? (eff.vfxKind === 'burst' ? 0.65 : 0.35);
-        state.effects.push({
-          id: `fx-${state.nextEntityId++}`,
-          kind: eff.vfxKind ?? 'ring',
-          x: origin.x,
-          y: origin.y,
-          z: eff.vfxKind === 'burst' ? ctx.z : 0,
-          color: eff.vfxColor ?? elMeta.light,
-          radius: vfxRadius,
-          life: vfxLife,
-          maxLife: vfxLife
-        });
+        state.effects.push(
+          acquireEffect({
+            id: `fx-${state.nextEntityId++}`,
+            kind: eff.vfxKind ?? 'ring',
+            x: origin.x,
+            y: origin.y,
+            z: eff.vfxKind === 'burst' ? ctx.z : 0,
+            color: eff.vfxColor ?? elMeta.light,
+            radius: vfxRadius,
+            life: vfxLife,
+            maxLife: vfxLife
+          })
+        );
 
         const dmgMult = resolveStageValue(eff.damageMult, ctx.stage, 1);
         const knockback = resolveStageValue(eff.knockback, ctx.stage, 0);

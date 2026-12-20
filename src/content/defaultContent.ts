@@ -3,18 +3,80 @@ import {
   defineAffix,
   defineBiome,
   defineBoss,
+  defineBossSpecial,
   defineCampUpgrade,
+  defineDayEvent,
   defineElement,
   defineEnemy,
   defineMetaPerk,
+  definePickup,
   defineRelic,
   defineSpecies,
   defineStatus,
   defineSynergy,
-  defineTrainer
+  defineTrainer,
+  getAllRelics,
+  getAllSynergies,
+  getCoreElements,
+  getElementMeta
 } from './registry';
-import { computeActiveSynergies } from '../engine/synergies';
-import type { AbilitySpec, CampStructure } from '../engine/types';
+import { acquireEffect, acquireFloatingText, acquireProjectile } from '../engine/pool';
+import type { AbilitySpec, CampStructure, GameState, Modifier, StatId } from '../engine/types';
+
+function pushText(
+  state: GameState,
+  text: string,
+  x: number,
+  y: number,
+  z: number,
+  color: string,
+  scale = 1,
+  life = 1.0
+): void {
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text,
+      x,
+      y,
+      z,
+      color,
+      scale,
+      life,
+      maxLife: life,
+      priority: 'high'
+    })
+  );
+}
+
+function evalGlobalStat(base: number, stat: StatId, mods: readonly Modifier[]): number {
+  let add = 0;
+  let mult = 1;
+  for (let i = 0; i < mods.length; i++) {
+    const m = mods[i];
+    if (m.stat !== stat || m.filter) continue;
+    if (m.add !== undefined) add += m.add;
+    if (m.mult !== undefined) mult *= m.mult;
+  }
+  return (base + add) * mult;
+}
+
+function countActiveSynergies(state: GameState): number {
+  let active = 0;
+  const syns = getAllSynergies();
+  for (let i = 0; i < syns.length; i++) {
+    const syn = syns[i];
+    let count = 0;
+    for (let j = 0; j < state.companions.length; j++) {
+      const c = state.companions[j];
+      if (syn.match.element && c.element !== syn.match.element) continue;
+      if (syn.match.role && c.role !== syn.match.role) continue;
+      count += 1;
+    }
+    if (count >= syn.threshold) active += 1;
+  }
+  return active;
+}
 
 export const DEFAULT_MAX_CAMP_UPGRADE_LEVEL = 5;
 
@@ -897,6 +959,7 @@ export function registerDefaultContent(): void {
     targetPriority: 'nearest_ally_or_camp',
     aggroRadius: 240,
     attackMode: 'projectile',
+    attackStatus: { id: 'slow', duration: 1.5 },
     projectileSpeed: 265,
     projectileRadius: 7,
     projectileLife: 1.25,
@@ -988,6 +1051,7 @@ export function registerDefaultContent(): void {
     targetPriority: 'nearest_ally_or_camp',
     aggroRadius: 320,
     attackMode: 'melee',
+    attackStatus: { id: 'burn', duration: 2.0, potencyFlat: 4 },
     visual: { shape: 'brute', crown: true }
   });
 
@@ -1078,6 +1142,7 @@ export function registerDefaultContent(): void {
     targetPriority: 'nearest_ally_or_camp',
     aggroRadius: 420,
     attackMode: 'melee',
+    attackStatus: { id: 'burn', duration: 2.0, potencyFlat: 4 },
     visual: { shape: 'brute', crown: true }
   });
 
@@ -1219,7 +1284,8 @@ export function registerDefaultContent(): void {
       rockSide: '#666256',
       pond: '#3b738f',
       pondRim: '#787564'
-    }
+    },
+    unlockCost: 40
   });
 
   // ---- Camp Upgrades ----
@@ -1276,7 +1342,19 @@ export function registerDefaultContent(): void {
       };
     },
     structureSlots: WATCHTOWER_SLOTS,
-    structureCountForLevel: watchtowerCount
+    structureCountForLevel: watchtowerCount,
+    turretConfig: (lv) => {
+      const clamped = Math.max(0, Math.min(DEFAULT_MAX_CAMP_UPGRADE_LEVEL, lv));
+      return {
+        damage: 16 + clamped * 7,
+        range: 340 + clamped * 25,
+        cooldown: Math.max(0.42, 1.15 - clamped * 0.14),
+        splashRadius: clamped >= 4 ? 42 : 0,
+        projectileSpeed: 520,
+        projectileColor: '#ffcf6e',
+        element: 'neutral'
+      };
+    }
   });
 
   defineCampUpgrade({
@@ -1441,6 +1519,7 @@ export function registerDefaultContent(): void {
     name: 'War Banner',
     description: 'All companions deal +15% damage.',
     rarity: 'epic',
+    unlockCost: 35,
     modifiers: [{ source: 'relic:war_banner', stat: 'damage', mult: 1.15 }]
   });
 
@@ -1544,14 +1623,84 @@ export function registerDefaultContent(): void {
     modifiers: [{ source: 'synergy:bombardment', stat: 'range', add: 35, filter: { role: 'aoe' } }]
   });
 
-  // ---- Elite Affixes ----
+  // ---- Boss Specials ----
+  defineBossSpecial('nova_slam', (_state, e) => {
+    e.attackWindupTimer = 0.55;
+    e.attackWindupDuration = 0.55;
+    e.windupTargetKind = 'player';
+    e.windupTargetId = 'player';
+    e.windupOriginX = e.x;
+    e.windupOriginY = e.y;
+  });
+
+  defineBossSpecial('summon_pack', (state, e, { enemyGrid, spawnEnemy }) => {
+    const count = 2 + e.bossPhase;
+    for (let s = 0; s < count; s++) {
+      const a = (s / count) * Math.PI * 2;
+      const minion = spawnEnemy(
+        state,
+        'swarmer',
+        e.element,
+        e.x + Math.cos(a) * 58,
+        e.y + Math.sin(a) * 58
+      );
+      enemyGrid.insert(minion);
+    }
+    state.effects.push(
+      acquireEffect({
+        id: `fx-${state.nextEntityId++}`,
+        kind: 'ring',
+        x: e.x,
+        y: e.y,
+        z: 0,
+        color: getElementMeta(e.element).light,
+        radius: 85,
+        life: 0.35,
+        maxLife: 0.35
+      })
+    );
+  });
+
+  defineBossSpecial('elemental_barrage', (state, e) => {
+    const count = 6 + e.bossPhase * 2;
+    const color = getElementMeta(e.element).color;
+    for (let b = 0; b < count; b++) {
+      const a = (b / count) * Math.PI * 2 + state.time;
+      state.projectiles.push(
+        acquireProjectile({
+          id: `proj-${state.nextEntityId++}`,
+          owner: 'enemy',
+          sourceId: e.id,
+          element: e.element,
+          x: e.x,
+          y: e.y,
+          z: 24,
+          vx: Math.cos(a) * 240,
+          vy: Math.sin(a) * 240,
+          vz: 0,
+          gravity: 0,
+          radius: 8,
+          damage: Math.round(e.damage * 0.72),
+          pierce: 0,
+          hitIds: [],
+          life: 1.45,
+          maxLife: 1.45,
+          splashRadius: 0,
+          color
+        })
+      );
+    }
+  });
+
+  // ---- Elite Affixes (data + lifecycle hooks) ----
   defineAffix({
     id: 'shielded',
     name: 'Shielded',
     color: '#6ec8ff',
     description: 'Starts with an energy shield equal to 45% Max HP.',
     minNight: 2,
-    weight: 24
+    weight: 24,
+    shieldPctOfMaxHp: 0.45
   });
   defineAffix({
     id: 'hasted',
@@ -1559,7 +1708,9 @@ export function registerDefaultContent(): void {
     color: '#ffe066',
     description: 'Moves 35% faster and attacks 25% quicker.',
     minNight: 2,
-    weight: 24
+    weight: 24,
+    speedMult: 1.35,
+    attackCooldownMult: 0.75
   });
   defineAffix({
     id: 'splitting',
@@ -1567,7 +1718,17 @@ export function registerDefaultContent(): void {
     color: '#9ee899',
     description: 'Splits into 2 mini Mites on defeat.',
     minNight: 3,
-    weight: 18
+    weight: 18,
+    onDeath: (state, e, { enemyGrid, spawnEnemy }) => {
+      for (let s = 0; s < 2; s++) {
+        const ox = s === 0 ? -22 : 22;
+        const mini = spawnEnemy(state, 'swarmer', e.element, e.x + ox, e.y);
+        mini.maxHp = Math.max(12, Math.round(mini.maxHp * 0.5));
+        mini.hp = mini.maxHp;
+        mini.radius = Math.max(9, mini.radius * 0.85);
+        enemyGrid.insert(mini);
+      }
+    }
   });
   defineAffix({
     id: 'vampiric',
@@ -1575,7 +1736,12 @@ export function registerDefaultContent(): void {
     color: '#ff6b8b',
     description: 'Heals for 30% of damage dealt.',
     minNight: 3,
-    weight: 18
+    weight: 18,
+    onDealDamage: (_state, e, dealt) => {
+      if (dealt > 0) {
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(dealt * 0.3));
+      }
+    }
   });
   defineAffix({
     id: 'shifting',
@@ -1583,7 +1749,210 @@ export function registerDefaultContent(): void {
     color: '#d6a4f0',
     description: 'Cycles element every 4 seconds.',
     minNight: 4,
-    weight: 16
+    weight: 16,
+    onSpawn: (enemy) => {
+      enemy.shiftTimer = 4.0;
+    },
+    onTick: (state, e, dt) => {
+      e.shiftTimer -= dt;
+      if (e.shiftTimer <= 0) {
+        e.shiftTimer = 4.0;
+        const cores = getCoreElements();
+        if (cores.length > 0) {
+          const idx = cores.indexOf(e.element);
+          e.element = cores[(idx + 1) % cores.length];
+          state.effects.push(
+            acquireEffect({
+              id: `fx-${state.nextEntityId++}`,
+              kind: 'ring',
+              x: e.x,
+              y: e.y,
+              z: 10,
+              color: getElementMeta(e.element).light,
+              radius: e.radius + 18,
+              life: 0.3,
+              maxLife: 0.3
+            })
+          );
+        }
+      }
+    }
+  });
+
+  // ---- Day Events ----
+  defineDayEvent({
+    id: 'blessing_altar',
+    title: 'Ancient Altar',
+    description: 'Choose a blessing for the coming night.',
+    weight: 25,
+    radius: 30,
+    options: [
+      { id: 'wrath', label: 'Altar of Wrath', desc: 'Squad deals +20% DMG tonight.' },
+      { id: 'aegis', label: 'Altar of Aegis', desc: '+45 Camp Shield and +35 Trainer HP.' }
+    ],
+    onResolveOption: (state, ev, optionId) => {
+      if (optionId === 'wrath') {
+        state.wave.activeBuffs.push({
+          damageMult: 1.2,
+          speedMult: 1.0,
+          label: 'Altar of Wrath',
+          modifiers: [{ source: 'event:wrath', stat: 'damage', mult: 1.2 }]
+        });
+        pushText(state, '+20% SQUAD DMG!', ev.x, ev.y, 58, '#ff9c6e', 1.2, 1.3);
+      } else if (optionId === 'aegis') {
+        state.camp.shield = Math.min(state.camp.maxHp * 0.6, state.camp.shield + 45);
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 35);
+        pushText(state, '+45 SHIELD · +35 HP', ev.x, ev.y, 58, '#8fd2ff', 1.2, 1.3);
+      }
+    }
+  });
+
+  defineDayEvent({
+    id: 'merchant',
+    title: 'Wandering Peddler',
+    description: 'A hooded trader offers wares before nightfall.',
+    weight: 25,
+    radius: 30,
+    options: [
+      {
+        id: 'buy_relic',
+        label: 'Buy Mystery Relic',
+        desc: 'Gain a random unowned Relic.',
+        costTimber: 20,
+        costEssence: 15
+      },
+      {
+        id: 'trade_essence',
+        label: 'Trade Timber for Essence',
+        desc: 'Gain +30 Essence.',
+        costTimber: 20
+      },
+      { id: 'leave', label: 'Leave', desc: 'Save your resources.' }
+    ],
+    onResolveOption: (state, ev, optionId) => {
+      if (optionId === 'buy_relic') {
+        const owned = new Set(state.relics);
+        const allowed = state.unlockedRelicIds ? new Set(state.unlockedRelicIds) : null;
+        const avail = getAllRelics().filter(
+          (r) => !owned.has(r.id) && (!allowed || allowed.has(r.id))
+        );
+        if (avail.length > 0) {
+          const picked = avail[(state.runSeed + state.day) % avail.length];
+          state.relics.push(picked.id);
+          pushText(state, `RELIC: ${picked.name}!`, ev.x, ev.y, 58, '#ffe066', 1.2, 1.35);
+        } else {
+          state.burstCharge = Math.min(state.burstMax, state.burstCharge + 50);
+          pushText(state, '+50% BURST!', ev.x, ev.y, 58, '#ffe066', 1.15, 1.2);
+        }
+      } else if (optionId === 'trade_essence') {
+        state.resources.essence += 30;
+        pushText(state, '+30 ESSENCE', ev.x, ev.y, 58, '#9ad8ff', 1.15, 1.2);
+      }
+    }
+  });
+
+  defineDayEvent({
+    id: 'elite_cache',
+    title: 'Guarded Supply Cache',
+    description: 'Ambushed cache! +30 Timber & +25 Essence.',
+    weight: 25,
+    radius: 30,
+    options: [],
+    onTrigger: (state, ev, { enemyGrid, spawnEnemy }) => {
+      ev.resolved = true;
+      state.resources.timber += 30;
+      state.resources.essence += 25;
+      for (let g = 0; g < 2; g++) {
+        const a = g * Math.PI + 0.8;
+        const enemy = spawnEnemy(
+          state,
+          'skirmisher',
+          'earth',
+          ev.x + Math.cos(a) * 56,
+          ev.y + Math.sin(a) * 56
+        );
+        enemyGrid.insert(enemy);
+      }
+      pushText(state, 'AMBUSH! +30T +25E', ev.x, ev.y, 64, '#ffe066', 1.2, 1.4);
+      return true;
+    }
+  });
+
+  defineDayEvent({
+    id: 'wounded_ally',
+    title: 'Wounded Wild Spirit',
+    description: 'An exhausted spirit collapses along the trail.',
+    weight: 25,
+    radius: 30,
+    options: [
+      {
+        id: 'aid',
+        label: 'Restore with Essence',
+        desc: 'Full squad heal & +40% Burst charge.',
+        costEssence: 15
+      },
+      {
+        id: 'salvage',
+        label: 'Gather Nearby Supplies',
+        desc: '+25 Timber & +15 Essence.'
+      }
+    ],
+    onResolveOption: (state, ev, optionId) => {
+      if (optionId === 'aid') {
+        state.burstCharge = Math.min(state.burstMax, state.burstCharge + 40);
+        state.player.hp = state.player.maxHp;
+        for (const c of state.companions) {
+          c.fainted = false;
+          c.hp = c.maxHp;
+        }
+        pushText(state, 'FULL HEAL · +40% BURST!', ev.x, ev.y, 58, '#9ee899', 1.2, 1.35);
+      } else if (optionId === 'salvage') {
+        state.resources.timber += 25;
+        state.resources.essence += 15;
+        pushText(state, '+25T +15E', ev.x, ev.y, 58, '#f2c17d', 1.15, 1.2);
+      }
+    }
+  });
+
+  // ---- Pickups ----
+  definePickup({
+    id: 'timber',
+    name: 'Timber',
+    spawnWeight: 5,
+    ringColor: '#f2c17d',
+    onCollect: (state, p, mods) => {
+      const gain = Math.round(15 * Math.max(0, evalGlobalStat(1, 'timberGain', mods)));
+      state.resources.timber += gain;
+      pushText(state, `+${gain} TIMBER`, p.x, p.y, 36, '#f2c17d', 1.1, 1.05);
+    }
+  });
+
+  definePickup({
+    id: 'berry',
+    name: 'Berry',
+    spawnWeight: 2,
+    ringColor: '#8ff0a4',
+    onCollect: (state, p) => {
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 25);
+      for (const c of state.companions) {
+        if (c.fainted) continue;
+        c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.3));
+      }
+      pushText(state, '+25 HP', p.x, p.y, 36, '#8ff0a4', 1.1, 1.0);
+    }
+  });
+
+  definePickup({
+    id: 'charge',
+    name: 'Spark Charge',
+    spawnWeight: 2,
+    ringColor: '#fff08a',
+    onCollect: (state, p, mods) => {
+      const essGain = Math.round(10 * Math.max(0, evalGlobalStat(1, 'essenceGain', mods)));
+      state.burstCharge = Math.min(state.burstMax, state.burstCharge + 25);
+      state.resources.essence += essGain;
+      pushText(state, `+25% BURST · +${essGain} ESS`, p.x, p.y, 36, '#fff08a', 1.08, 1.1);
+    }
   });
 
   // ---- Trainers ----
@@ -1693,7 +2062,7 @@ export function registerDefaultContent(): void {
     name: 'Synergy Master',
     description: 'Activate 2 or more squad synergies simultaneously.',
     reward: 20,
-    check: (s) => computeActiveSynergies(s).length >= 2
+    check: (s) => countActiveSynergies(s) >= 2
   });
 
   defineAchievement({

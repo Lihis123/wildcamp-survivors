@@ -1,6 +1,9 @@
 import {
   getAllAchievements,
+  getAllBiomes,
   getAllMetaPerks,
+  getAllRelics,
+  getAllSpecies,
   getAllTrainers,
   getRelicDef,
   getTrainerDef
@@ -31,6 +34,7 @@ import {
 import type { SaveSummary } from '../engine/save';
 import type { UserSettings } from '../engine/settings';
 import type {
+  BiomeId,
   CampUpgradeId,
   DayEvent,
   DraftCard,
@@ -65,6 +69,9 @@ export interface DialogCallbacks {
   onContinueEndless: () => void;
   onFinishVictory: () => void;
   onUnlockTrainer: (trainerId: TrainerId) => void;
+  onUnlockSpecies: (speciesId: string) => void;
+  onUnlockRelic: (relicId: RelicId) => void;
+  onUnlockBiome: (biomeId: BiomeId) => void;
   onUnlockPerk: (perkId: MetaPerkId) => void;
   onSelectTrainer: (trainerId: TrainerId) => void;
   onSelectHeat: (heat: number) => void;
@@ -113,6 +120,9 @@ export class DialogsController {
   private victoryRoster = document.getElementById('victory-roster') as HTMLElement | null;
   private metaStarshards = document.getElementById('meta-starshards') as HTMLElement | null;
   private metaTrainers = document.getElementById('meta-trainers') as HTMLElement | null;
+  private metaSpecies = document.getElementById('meta-species') as HTMLElement | null;
+  private metaRelics = document.getElementById('meta-relics') as HTMLElement | null;
+  private metaBiomes = document.getElementById('meta-biomes') as HTMLElement | null;
   private metaPerks = document.getElementById('meta-perks') as HTMLElement | null;
   private metaAchievements = document.getElementById('meta-achievements') as HTMLElement | null;
   private metaHistory = document.getElementById('meta-history') as HTMLElement | null;
@@ -503,6 +513,105 @@ export class DialogsController {
           card.appendChild(btn);
         }
         this.metaTrainers.appendChild(card);
+      }
+    }
+
+    if (this.metaSpecies) {
+      this.metaSpecies.replaceChildren();
+      const lockable = getAllSpecies().filter((s) => (s.unlockCost ?? 0) > 0);
+      for (const sp of lockable) {
+        const unlocked = profile.unlockedSpecies.includes(sp.id);
+        const cost = sp.unlockCost ?? 0;
+        const card = document.createElement('div');
+        card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = sp.forms[0];
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = sp.summary;
+        card.append(head, desc);
+        if (!unlocked) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-upgrade';
+          btn.disabled = profile.starshards < cost;
+          btn.textContent = `Unlock (${cost} ★)`;
+          btn.addEventListener('click', () => this.callbacks.onUnlockSpecies(sp.id));
+          card.appendChild(btn);
+        }
+        this.metaSpecies.appendChild(card);
+      }
+    }
+
+    if (this.metaRelics) {
+      this.metaRelics.replaceChildren();
+      const lockable = getAllRelics().filter((r) => (r.unlockCost ?? 0) > 0);
+      for (const r of lockable) {
+        const unlocked = profile.unlockedRelics.includes(r.id);
+        const cost = r.unlockCost ?? 0;
+        const card = document.createElement('div');
+        card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = r.name;
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = r.description;
+        card.append(head, desc);
+        if (!unlocked) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-upgrade';
+          btn.disabled = profile.starshards < cost;
+          btn.textContent = `Unlock (${cost} ★)`;
+          btn.addEventListener('click', () => this.callbacks.onUnlockRelic(r.id));
+          card.appendChild(btn);
+        }
+        this.metaRelics.appendChild(card);
+      }
+    }
+
+    if (this.metaBiomes) {
+      this.metaBiomes.replaceChildren();
+      const lockable = getAllBiomes().filter((b) => (b.unlockCost ?? 0) > 0);
+      for (const b of lockable) {
+        const unlocked = profile.unlockedBiomes.includes(b.id);
+        const cost = b.unlockCost ?? 0;
+        const card = document.createElement('div');
+        card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = b.name;
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = `Biome · Preferred: ${b.preferredElements.join(', ')}`;
+        card.append(head, desc);
+        if (!unlocked) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-upgrade';
+          btn.disabled = profile.starshards < cost;
+          btn.textContent = `Unlock (${cost} ★)`;
+          btn.addEventListener('click', () => this.callbacks.onUnlockBiome(b.id));
+          card.appendChild(btn);
+        }
+        this.metaBiomes.appendChild(card);
       }
     }
 

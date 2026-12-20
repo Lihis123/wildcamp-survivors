@@ -11,8 +11,9 @@ import {
   releaseFloatingText,
   releaseParticle
 } from '../pool';
+import { hashSeed, mulberry32 } from '../rng';
 import type { SpatialHash } from '../spatialHash';
-import { applyStatus } from '../statuses';
+import { applyStatus, cleanseStatuses } from '../statuses';
 import type {
   CompanionInstance,
   ElementType,
@@ -30,6 +31,10 @@ export interface FloatingTextOptions {
   priority?: 'low' | 'normal' | 'high';
   sourceKey?: string;
   amount?: number;
+}
+
+export function detRand(state: GameState): number {
+  return mulberry32(hashSeed(state.runSeed, state.nextEntityId++))();
 }
 
 export function addHitstop(state: GameState, duration: number): void {
@@ -52,11 +57,11 @@ export function spawnBurstParticles(
       const oldest = state.particles.shift();
       if (oldest) releaseParticle(oldest);
     }
-    const angle = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
-    const spd = (55 + Math.random() * 115) * speedScale;
-    const vz = (75 + Math.random() * 120) * speedScale;
-    const size = 2.4 + Math.random() * 3.2;
-    const life = 0.28 + Math.random() * 0.28;
+    const angle = (i / Math.max(1, count)) * Math.PI * 2 + (detRand(state) - 0.5) * 0.55;
+    const spd = (55 + detRand(state) * 115) * speedScale;
+    const vz = (75 + detRand(state) * 120) * speedScale;
+    const size = 2.4 + detRand(state) * 3.2;
+    const life = 0.28 + detRand(state) * 0.28;
     state.particles.push(
       acquireParticle(x, y, z, Math.cos(angle) * spd, Math.sin(angle) * spd, vz, size, color, life)
     );
@@ -168,7 +173,7 @@ export function dealDamageToEnemy(
     addFloatingText(
       state,
       text,
-      enemy.x + (Math.random() - 0.5) * 10,
+      enemy.x + (detRand(state) - 0.5) * 10,
       enemy.y,
       enemy.height + 14,
       color,
@@ -184,7 +189,7 @@ export function dealDamageToEnemy(
     addFloatingText(
       state,
       text,
-      enemy.x + (Math.random() - 0.5) * 14,
+      enemy.x + (detRand(state) - 0.5) * 14,
       enemy.y,
       enemy.height + 14,
       color,
@@ -232,7 +237,8 @@ export function applyDamageToPlayer(
   state: GameState,
   rawDamage: number,
   attackerElement: ElementType = 'neutral',
-  sourceId?: string
+  sourceId?: string,
+  status?: StatusSpec
 ): void {
   if (state.player.invulnTimer > 0 || state.player.hp <= 0) return;
   const applied = Math.max(1, Math.round(rawDamage));
@@ -253,6 +259,19 @@ export function applyDamageToPlayer(
     0.8,
     { priority: 'normal' }
   );
+  if (status) {
+    const potency =
+      status.potencyFlat !== undefined
+        ? status.potencyFlat
+        : status.potencyMult !== undefined
+          ? Math.max(2, Math.round(rawDamage * status.potencyMult))
+          : 0;
+    applyStatus(state.player, status.id, {
+      duration: status.duration,
+      potency,
+      sourceId
+    });
+  }
   emitGameEvent(state, 'onHit', {
     targetKind: 'player',
     targetId: 'player',
@@ -269,7 +288,8 @@ export function applyDamageToCompanion(
   comp: CompanionInstance,
   rawDamage: number,
   attackerElement: ElementType,
-  sourceId?: string
+  sourceId?: string,
+  status?: StatusSpec
 ): void {
   if (comp.fainted) return;
   const mult = getElementMultiplier(attackerElement, comp.element);
@@ -277,6 +297,19 @@ export function applyDamageToCompanion(
   const applied = Math.max(1, Math.round(rawDamage * mult * 0.85 * roleMult));
   comp.hp = Math.max(0, comp.hp - applied);
   comp.hitFlash = 0.16;
+  if (status && comp.hp > 0) {
+    const potency =
+      status.potencyFlat !== undefined
+        ? status.potencyFlat
+        : status.potencyMult !== undefined
+          ? Math.max(2, Math.round(rawDamage * status.potencyMult))
+          : 0;
+    applyStatus(comp, status.id, {
+      duration: status.duration,
+      potency,
+      sourceId
+    });
+  }
   emitGameEvent(state, 'onHit', {
     targetKind: 'companion',
     targetId: comp.id,
@@ -379,8 +412,26 @@ export function executeCompanionAttack(
     ABILITY_RUNTIME_OPS
   );
 
-  // Support role perk: triage-heal the most injured ally below 75% HP
+  // Support role perk: cleanse 1 status from a debuffed ally, then triage-heal lowest HP below 75%
   if (comp.role === 'support') {
+    if (
+      state.player.hp > 0 &&
+      state.player.statuses.length > 0 &&
+      Math.hypot(state.player.x - comp.x, state.player.y - comp.y) <= 240
+    ) {
+      cleanseStatuses(state.player, 1);
+      addFloatingText(state, 'CLEANSED!', state.player.x, state.player.y, state.player.height + 20, '#9ad8ff', 0.95, 0.8);
+    } else {
+      for (const ally of state.companions) {
+        if (ally.fainted || ally.statuses.length === 0) continue;
+        if (Math.hypot(ally.x - comp.x, ally.y - comp.y) <= 240) {
+          cleanseStatuses(ally, 1);
+          addFloatingText(state, 'CLEANSED!', ally.x, ally.y, ally.height + 18, '#9ad8ff', 0.9, 0.75);
+          break;
+        }
+      }
+    }
+
     const healAmt = 4 + comp.stage * 2;
     let lowestRatio = 0.75;
     let healTarget: { x: number; y: number; apply: () => void } | null = null;

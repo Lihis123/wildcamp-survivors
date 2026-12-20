@@ -2,6 +2,11 @@ import { computeCompanionStats, getSpeciesById } from '../companions';
 import { getElementMultiplier } from '../elements';
 import { emitGameEvent } from '../events';
 import { computeStat } from '../modifiers';
+import {
+  getStatusMoveSpeedMultiplier,
+  isActionPrevented,
+  tickStatuses
+} from '../statuses';
 import type { EnemyInstance, GameState, Pickup, Vec2 } from '../types';
 import { applyObstacleAvoidance, resolveCircleCollisions } from './collision';
 import { addFloatingText, executeCompanionAttack } from './combat';
@@ -123,6 +128,7 @@ export const companionSystem: SimulationSystem = {
       if (comp.attackCooldown > 0) comp.attackCooldown = Math.max(0, comp.attackCooldown - dt);
 
       if (comp.fainted) {
+        if (comp.statuses.length > 0) comp.statuses.length = 0;
         if (Math.hypot(state.player.x - comp.x, state.player.y - comp.y) < 64) {
           comp.reviveTimer += dt * reviveRate;
           if (comp.reviveTimer >= 1.8) {
@@ -148,6 +154,24 @@ export const companionSystem: SimulationSystem = {
         continue;
       }
 
+      if (comp.statuses.length > 0) {
+        tickStatuses(comp, dt, (_st, stDef, tickDmg) => {
+          const applied = Math.max(1, Math.round(tickDmg));
+          comp.hp = Math.max(1, comp.hp - applied);
+          comp.hitFlash = 0.08;
+          addFloatingText(state, `-${applied}`, comp.x, comp.y, comp.height + 14, stDef.color, 0.78, 0.55, {
+            priority: 'low',
+            sourceKey: `cdot:${comp.id}:${stDef.id}`,
+            amount: applied
+          });
+        });
+      }
+      if (isActionPrevented(comp)) {
+        comp.vx = 0;
+        comp.vy = 0;
+        continue;
+      }
+
       const slotAngle = (i / Math.max(1, activeCount)) * Math.PI * 2 + 0.6;
       const slotDist = state.rallyPoint ? 44 : 58;
       const homeX = anchor.x + Math.cos(slotAngle) * slotDist;
@@ -159,7 +183,9 @@ export const companionSystem: SimulationSystem = {
       comp.targetId = target ? target.id : null;
       let moveX = 0;
       let moveY = 0;
-      const moveSpeed = Math.max(40, computeStat(stats.moveSpeed, 'moveSpeed', mods, modCtx));
+      const moveSpeed =
+        Math.max(40, computeStat(stats.moveSpeed, 'moveSpeed', mods, modCtx)) *
+        getStatusMoveSpeedMultiplier(comp);
       const effectiveRange = Math.max(40, computeStat(stats.range, 'range', mods, modCtx));
 
       if (target) {

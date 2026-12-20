@@ -18,6 +18,7 @@ export function registerPack(): void {
     baseHeight: 26,
     hoverZ: 20,
     tags: ['electric', 'aoe', 'flying', 'stun'],
+    unlockCost: 30,
     attack: {
       effects: [
         {
@@ -120,6 +121,7 @@ export function registerPack(): void {
     baseHeight: 30,
     hoverZ: 0,
     tags: ['earth', 'ranged', 'stun'],
+    unlockCost: 35,
     attack: {
       effects: [
         {
@@ -239,6 +241,7 @@ export function registerPack(): void {
     name: 'Iron Bark',
     description: 'Main Camp takes 15% less damage from all attacks.',
     rarity: 'common',
+    unlockCost: 30,
     modifiers: [
       { source: 'relic:iron_bark', stat: 'campDamageTaken', mult: 0.85 }
     ]

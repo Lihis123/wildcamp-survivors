@@ -1,3 +1,4 @@
+import type { SpatialHash } from '../engine/spatialHash';
 import type {
   AbilityEffect,
   AbilitySpec,
@@ -9,17 +10,24 @@ import type {
   CampStructure,
   CampUpgradeId,
   CompanionRole,
+  DayEvent,
+  DayEventKind,
+  DayEventOption,
   ElementType,
   EnemyArchetype,
+  EnemyInstance,
   GameEventHandler,
   GameEventName,
   GameState,
   MetaPerkId,
   Modifier,
   ObstacleKind,
+  Pickup,
+  PickupKind,
   RelicId,
   ResourceStock,
   StatusId,
+  StatusSpec,
   StatusStackRule,
   TrainerId
 } from '../engine/types';
@@ -93,6 +101,7 @@ export interface CompanionSpeciesDef {
   baseHeight: number;
   hoverZ: number;
   tags?: readonly string[];
+  unlockCost?: number;
   attack: AbilitySpec;
   burst: AbilitySpec;
   altStage3?: BranchEvolutionDef;
@@ -138,6 +147,7 @@ export interface EnemyDef {
   targetPriority: 'nearest_ally_or_camp' | 'camp_only';
   aggroRadius: number;
   attackMode: 'melee' | 'projectile';
+  attackStatus?: StatusSpec;
   projectileSpeed?: number;
   projectileRadius?: number;
   projectileLife?: number;
@@ -145,11 +155,29 @@ export interface EnemyDef {
   visual: EnemyVisualDef;
 }
 
+export interface SpawnEnemyFn {
+  (
+    state: GameState,
+    archetype: EnemyArchetype,
+    element: ElementType,
+    x: number,
+    y: number,
+    affixes?: AffixId[]
+  ): EnemyInstance;
+}
+
+export type BossSpecialHandler = (
+  state: GameState,
+  boss: EnemyInstance,
+  ctx: { enemyGrid: SpatialHash<EnemyInstance>; spawnEnemy: SpawnEnemyFn }
+) => void;
+
 export interface BossDef extends EnemyDef {
   isBoss: true;
   bossCadence: number;
   isFinalBoss?: boolean;
-  specialKind?: 'nova_slam' | 'summon_pack' | 'elemental_barrage';
+  specialKind?: string;
+  onSpecial?: BossSpecialHandler;
   specialCooldown?: number;
   phase2Threshold?: number;
 }
@@ -204,6 +232,51 @@ export interface AffixDef {
   description: string;
   minNight: number;
   weight: number;
+  speedMult?: number;
+  attackCooldownMult?: number;
+  shieldPctOfMaxHp?: number;
+  onSpawn?: (enemy: EnemyInstance, day: number, heatLevel: number) => void;
+  onTick?: (state: GameState, enemy: EnemyInstance, dt: number) => void;
+  onDealDamage?: (state: GameState, enemy: EnemyInstance, dealtDamage: number) => void;
+  onDeath?: (
+    state: GameState,
+    enemy: EnemyInstance,
+    ctx: { enemyGrid: SpatialHash<EnemyInstance>; spawnEnemy: SpawnEnemyFn }
+  ) => void;
+}
+
+export interface DayEventDef {
+  id: DayEventKind;
+  title: string;
+  description: string;
+  minDay?: number;
+  weight: number;
+  radius?: number;
+  options: readonly DayEventOption[];
+  onTrigger?: (
+    state: GameState,
+    ev: DayEvent,
+    ctx: { enemyGrid: SpatialHash<EnemyInstance>; spawnEnemy: SpawnEnemyFn }
+  ) => boolean;
+  onResolveOption?: (state: GameState, ev: DayEvent, optionId: string) => void;
+}
+
+export interface PickupDef {
+  id: PickupKind;
+  name: string;
+  spawnWeight: number;
+  ringColor: string;
+  onCollect: (state: GameState, pickup: Pickup, mods: readonly Modifier[]) => void;
+}
+
+export interface TurretConfig {
+  damage: number;
+  range: number;
+  cooldown: number;
+  splashRadius: number;
+  projectileSpeed?: number;
+  projectileColor?: string;
+  element?: ElementType;
 }
 
 export interface BiomeDef {
@@ -214,6 +287,7 @@ export interface BiomeDef {
   clusterCount: number;
   clusterSpread: number;
   palette: BiomePalette;
+  unlockCost?: number;
 }
 
 export interface CampUpgradeDef {
@@ -225,6 +299,7 @@ export interface CampUpgradeDef {
   costFormula: (currentLevel: number) => ResourceStock;
   preview: (currentLevel: number) => { currentText: string; nextText: string };
   modifiers?: (level: number) => Modifier[];
+  turretConfig?: (level: number) => TurretConfig;
   structureSlots?: readonly CampStructure[];
   structureCountForLevel?: (level: number) => number;
   onPurchase?: (camp: CampState, newLevel: number) => void;
@@ -240,6 +315,7 @@ export interface RelicDef {
   name: string;
   description: string;
   rarity: 'common' | 'rare' | 'epic';
+  unlockCost?: number;
   modifiers?: readonly Modifier[];
   hooks?: RelicHooks;
 }
@@ -250,11 +326,14 @@ export interface RegistrySnapshot {
   species: Map<string, CompanionSpeciesDef>;
   enemies: Map<EnemyArchetype, EnemyDef>;
   bosses: Map<EnemyArchetype, BossDef>;
+  bossSpecials: Map<string, BossSpecialHandler>;
   biomes: Map<BiomeId, BiomeDef>;
   campUpgrades: Map<CampUpgradeId, CampUpgradeDef>;
   relics: Map<RelicId, RelicDef>;
   synergies: Map<string, SynergyDef>;
   affixes: Map<AffixId, AffixDef>;
+  dayEvents: Map<DayEventKind, DayEventDef>;
+  pickups: Map<PickupKind, PickupDef>;
   trainers: Map<TrainerId, TrainerDef>;
   metaPerks: Map<MetaPerkId, MetaPerkDef>;
   achievements: Map<string, AchievementDef>;
@@ -281,11 +360,14 @@ export class ContentRegistry {
   readonly species = new Map<string, CompanionSpeciesDef>();
   readonly enemies = new Map<EnemyArchetype, EnemyDef>();
   readonly bosses = new Map<EnemyArchetype, BossDef>();
+  readonly bossSpecials = new Map<string, BossSpecialHandler>();
   readonly biomes = new Map<BiomeId, BiomeDef>();
   readonly campUpgrades = new Map<CampUpgradeId, CampUpgradeDef>();
   readonly relics = new Map<RelicId, RelicDef>();
   readonly synergies = new Map<string, SynergyDef>();
   readonly affixes = new Map<AffixId, AffixDef>();
+  readonly dayEvents = new Map<DayEventKind, DayEventDef>();
+  readonly pickups = new Map<PickupKind, PickupDef>();
   readonly trainers = new Map<TrainerId, TrainerDef>();
   readonly metaPerks = new Map<MetaPerkId, MetaPerkDef>();
   readonly achievements = new Map<string, AchievementDef>();
@@ -404,8 +486,23 @@ export class ContentRegistry {
     return def;
   }
 
+  defineBossSpecial(id: string, handler: BossSpecialHandler): BossSpecialHandler {
+    this.bossSpecials.set(id, handler);
+    return handler;
+  }
+
   defineAffix(def: AffixDef): AffixDef {
     this.affixes.set(def.id, def);
+    return def;
+  }
+
+  defineDayEvent(def: DayEventDef): DayEventDef {
+    this.dayEvents.set(def.id, def);
+    return def;
+  }
+
+  definePickup(def: PickupDef): PickupDef {
+    this.pickups.set(def.id, def);
     return def;
   }
 
@@ -431,11 +528,14 @@ export class ContentRegistry {
       species: new Map(this.species),
       enemies: new Map(this.enemies),
       bosses: new Map(this.bosses),
+      bossSpecials: new Map(this.bossSpecials),
       biomes: new Map(this.biomes),
       campUpgrades: new Map(this.campUpgrades),
       relics: new Map(this.relics),
       synergies: new Map(this.synergies),
       affixes: new Map(this.affixes),
+      dayEvents: new Map(this.dayEvents),
+      pickups: new Map(this.pickups),
       trainers: new Map(this.trainers),
       metaPerks: new Map(this.metaPerks),
       achievements: new Map(this.achievements)
@@ -453,6 +553,8 @@ export class ContentRegistry {
     for (const [k, v] of snap.enemies) this.enemies.set(k, v);
     this.bosses.clear();
     for (const [k, v] of snap.bosses) this.bosses.set(k, v);
+    this.bossSpecials.clear();
+    for (const [k, v] of snap.bossSpecials) this.bossSpecials.set(k, v);
     this.biomes.clear();
     for (const [k, v] of snap.biomes) this.biomes.set(k, v);
     this.campUpgrades.clear();
@@ -463,6 +565,10 @@ export class ContentRegistry {
     for (const [k, v] of snap.synergies) this.synergies.set(k, v);
     this.affixes.clear();
     for (const [k, v] of snap.affixes) this.affixes.set(k, v);
+    this.dayEvents.clear();
+    for (const [k, v] of snap.dayEvents) this.dayEvents.set(k, v);
+    this.pickups.clear();
+    for (const [k, v] of snap.pickups) this.pickups.set(k, v);
     this.trainers.clear();
     for (const [k, v] of snap.trainers) this.trainers.set(k, v);
     this.metaPerks.clear();
@@ -678,6 +784,42 @@ export class ContentRegistry {
       }
     }
 
+    // Unlockable species / relics / biomes
+    for (const sp of this.species.values()) {
+      if (sp.unlockCost !== undefined && sp.unlockCost < 0) {
+        errors.push(`Species "${sp.id}" has negative unlockCost`);
+      }
+    }
+    for (const r of this.relics.values()) {
+      if (r.unlockCost !== undefined && r.unlockCost < 0) {
+        errors.push(`Relic "${r.id}" has negative unlockCost`);
+      }
+    }
+    for (const b of this.biomes.values()) {
+      if (b.unlockCost !== undefined && b.unlockCost < 0) {
+        errors.push(`Biome "${b.id}" has negative unlockCost`);
+      }
+    }
+
+    // Enemies' attackStatus references
+    for (const en of this.enemies.values()) {
+      if (en.attackStatus && !this.statuses.has(en.attackStatus.id)) {
+        errors.push(`Enemy "${en.id}" attackStatus references unknown status "${en.attackStatus.id}"`);
+      }
+    }
+
+    // Pickups & DayEvents
+    for (const pk of this.pickups.values()) {
+      if (pk.spawnWeight < 0) {
+        errors.push(`Pickup "${pk.id}" has negative spawnWeight`);
+      }
+    }
+    for (const ev of this.dayEvents.values()) {
+      if (ev.weight < 0) {
+        errors.push(`DayEvent "${ev.id}" has negative weight`);
+      }
+    }
+
     return { ok: errors.length === 0, errors };
   }
 
@@ -707,11 +849,15 @@ export const defineSpecies = (def: CompanionSpeciesDef) => defaultRegistry.defin
 export const defineEnemy = (def: EnemyDef) => defaultRegistry.defineEnemy(def);
 export const defineBoss = (def: Omit<BossDef, 'isBoss'> & { isBoss?: true }) =>
   defaultRegistry.defineBoss(def);
+export const defineBossSpecial = (id: string, handler: BossSpecialHandler) =>
+  defaultRegistry.defineBossSpecial(id, handler);
 export const defineBiome = (def: BiomeDef) => defaultRegistry.defineBiome(def);
 export const defineCampUpgrade = (def: CampUpgradeDef) => defaultRegistry.defineCampUpgrade(def);
 export const defineRelic = (def: RelicDef) => defaultRegistry.defineRelic(def);
 export const defineSynergy = (def: SynergyDef) => defaultRegistry.defineSynergy(def);
 export const defineAffix = (def: AffixDef) => defaultRegistry.defineAffix(def);
+export const defineDayEvent = (def: DayEventDef) => defaultRegistry.defineDayEvent(def);
+export const definePickup = (def: PickupDef) => defaultRegistry.definePickup(def);
 export const defineTrainer = (def: TrainerDef) => defaultRegistry.defineTrainer(def);
 export const defineMetaPerk = (def: MetaPerkDef) => defaultRegistry.defineMetaPerk(def);
 export const defineAchievement = (def: AchievementDef) => defaultRegistry.defineAchievement(def);
@@ -761,6 +907,10 @@ export function getAllBosses(): BossDef[] {
   return Array.from(defaultRegistry.bosses.values());
 }
 
+export function getBossSpecialHandler(id: string): BossSpecialHandler | undefined {
+  return defaultRegistry.bossSpecials.get(id);
+}
+
 export function getAllBiomes(): readonly BiomeDef[] {
   return defaultRegistry.biomesLive;
 }
@@ -798,6 +948,22 @@ export function getAllAffixes(): AffixDef[] {
 
 export function getAffixDef(id: AffixId): AffixDef | undefined {
   return defaultRegistry.affixes.get(id);
+}
+
+export function getAllDayEvents(): DayEventDef[] {
+  return Array.from(defaultRegistry.dayEvents.values());
+}
+
+export function getDayEventDef(id: DayEventKind): DayEventDef | undefined {
+  return defaultRegistry.dayEvents.get(id);
+}
+
+export function getAllPickups(): PickupDef[] {
+  return Array.from(defaultRegistry.pickups.values());
+}
+
+export function getPickupDef(id: PickupKind): PickupDef | undefined {
+  return defaultRegistry.pickups.get(id);
 }
 
 export function getAllTrainers(): TrainerDef[] {

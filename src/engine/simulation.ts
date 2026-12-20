@@ -17,6 +17,7 @@ import {
 } from './cards';
 import { generateDynamicMap } from './mapGen';
 import { collectActiveModifiers } from './modifiers';
+import { acquireEffect } from './pool';
 import { hashSeed, mulberry32 } from './rng';
 import { SpatialHash } from './spatialHash';
 import {
@@ -43,6 +44,7 @@ import {
 } from './systems/phaseSystem';
 import { PICKUP_COLLECT_PADDING } from './systems/pickupSystem';
 import type {
+  BiomeId,
   CampUpgradeId,
   EnemyInstance,
   GameState,
@@ -58,6 +60,9 @@ export interface NewGameOptions {
   heatLevel?: number;
   isDailyRun?: boolean;
   unlockedPerks?: readonly MetaPerkId[];
+  unlockedSpeciesIds?: readonly string[];
+  unlockedRelicIds?: readonly RelicId[];
+  unlockedBiomeIds?: readonly BiomeId[];
 }
 
 export const FIXED_DT = 1 / 60;
@@ -106,7 +111,7 @@ export function createEmptyInput(): InputState {
 export function createNewGame(seed?: number, options: NewGameOptions = {}): GameState {
   const runSeed =
     seed !== undefined ? seed >>> 0 : (Math.floor(Math.random() * 0xffffffff) >>> 0) || 12345;
-  const map = generateDynamicMap(runSeed, 1);
+  const map = generateDynamicMap(runSeed, 1, undefined, options.unlockedBiomeIds);
 
   const requestedTrainerId = options.trainerId ?? 'ranger';
   const trainerDef = getTrainerDef(requestedTrainerId) ?? getTrainerDef('ranger');
@@ -150,6 +155,9 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
     endlessMode: false,
     victoryReached: false,
     isDailyRun,
+    unlockedSpeciesIds: options.unlockedSpeciesIds ? [...options.unlockedSpeciesIds] : undefined,
+    unlockedRelicIds: options.unlockedRelicIds ? [...options.unlockedRelicIds] : undefined,
+    unlockedBiomeIds: options.unlockedBiomeIds ? [...options.unlockedBiomeIds] : undefined,
     day: 1,
     phase: 'TITLE',
     phaseTimer: 0,
@@ -175,7 +183,8 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
       dashCooldown: 0,
       dashMaxCooldown: 2.4,
       dashDirX: 1,
-      dashDirY: 0
+      dashDirY: 0,
+      statuses: []
     },
     companions: [],
     enemies: [],
@@ -244,17 +253,19 @@ export function buyCampUpgrade(state: GameState, id: CampUpgradeId): boolean {
   if (state.phase !== 'DAY') return false;
   const res = purchaseCampUpgrade(state.camp, state.resources, id);
   if (!res.ok) return false;
-  state.effects.push({
-    id: `fx-${state.nextEntityId++}`,
-    kind: 'levelup',
-    x: state.camp.x,
-    y: state.camp.y,
-    z: 0,
-    color: '#ffe066',
-    radius: 145,
-    life: 0.75,
-    maxLife: 0.75
-  });
+  state.effects.push(
+    acquireEffect({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'levelup',
+      x: state.camp.x,
+      y: state.camp.y,
+      z: 0,
+      color: '#ffe066',
+      radius: 145,
+      life: 0.75,
+      maxLife: 0.75
+    })
+  );
   const label = getCampUpgradeDef(id)?.label ?? id.toUpperCase();
   addFloatingText(
     state,
@@ -274,17 +285,19 @@ export function repairCamp(state: GameState): boolean {
   if (state.phase !== 'DAY') return false;
   const res = repairCampWithResources(state.camp, state.resources);
   if (!res.ok) return false;
-  state.effects.push({
-    id: `fx-${state.nextEntityId++}`,
-    kind: 'ring',
-    x: state.camp.x,
-    y: state.camp.y,
-    z: 0,
-    color: '#7df0a4',
-    radius: 95,
-    life: 0.45,
-    maxLife: 0.45
-  });
+  state.effects.push(
+    acquireEffect({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'ring',
+      x: state.camp.x,
+      y: state.camp.y,
+      z: 0,
+      color: '#7df0a4',
+      radius: 95,
+      life: 0.45,
+      maxLife: 0.45
+    })
+  );
   addFloatingText(
     state,
     `+${Math.round(res.healed)} CAMP HP`,

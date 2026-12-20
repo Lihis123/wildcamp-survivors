@@ -6,6 +6,7 @@ import {
   getStageForLevel
 } from './companions';
 import { emitGameEvent } from './events';
+import { acquireEffect, acquireFloatingText } from './pool';
 import { hashSeed, mulberry32, pick, shuffle } from './rng';
 import type {
   CompanionInstance,
@@ -87,7 +88,10 @@ export function generateDraftRelics(state: GameState, rng: () => number): RelicI
     state.companions.length >= MAX_PARTY_SIZE || (state.day >= 2 && state.day % 2 === 0);
   if (!shouldOffer) return [];
   const owned = new Set(state.relics);
-  const unowned = getAllRelics().filter((r) => !owned.has(r.id));
+  const allowed = state.unlockedRelicIds ? new Set(state.unlockedRelicIds) : null;
+  const unowned = getAllRelics().filter(
+    (r) => !owned.has(r.id) && (!allowed || allowed.has(r.id))
+  );
   if (unowned.length === 0) return [];
   return shuffle(rng, unowned)
     .slice(0, 2)
@@ -95,7 +99,10 @@ export function generateDraftRelics(state: GameState, rng: () => number): RelicI
 }
 
 export function generateMorningDraft(state: GameState, rng: () => number): DraftCard[] {
-  const allSpecies = getAllSpecies();
+  const registered = getAllSpecies();
+  const allowed = state.unlockedSpeciesIds ? new Set(state.unlockedSpeciesIds) : null;
+  const eligible = allowed ? registered.filter((s) => allowed.has(s.id)) : registered;
+  const allSpecies = eligible.length >= 3 ? eligible : registered;
   const ownedIds = state.companions.map((c) => c.speciesId);
   const banished = new Set(state.banishedSpeciesIds ?? []);
   const filteredUnowned = allSpecies
@@ -203,7 +210,8 @@ export function createCompanionInstance(
     walkPhase: 0,
     hitFlash: 0,
     attackAnim: 0,
-    targetId: null
+    targetId: null,
+    statuses: []
   };
 }
 
@@ -240,42 +248,48 @@ export function applyDraftCard(
 
     if (stats.stage > prevStage) {
       state.stats.evolutionsTriggered += 1;
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'levelup',
-        x: existing.x,
-        y: existing.y,
-        z: 0,
-        color: '#ffe066',
-        radius: 90,
-        life: 0.9,
-        maxLife: 0.9
-      });
-      state.floatingTexts.push({
-        id: `ft-${state.nextEntityId++}`,
-        text: `EVOLVED! ${existing.formName}`,
-        x: existing.x,
-        y: existing.y,
-        z: existing.height + 24,
-        color: '#ffe066',
-        scale: 1.35,
-        life: 1.6,
-        maxLife: 1.6,
-        priority: 'high'
-      });
+      state.effects.push(
+        acquireEffect({
+          id: `fx-${state.nextEntityId++}`,
+          kind: 'levelup',
+          x: existing.x,
+          y: existing.y,
+          z: 0,
+          color: '#ffe066',
+          radius: 90,
+          life: 0.9,
+          maxLife: 0.9
+        })
+      );
+      state.floatingTexts.push(
+        acquireFloatingText({
+          id: `ft-${state.nextEntityId++}`,
+          text: `EVOLVED! ${existing.formName}`,
+          x: existing.x,
+          y: existing.y,
+          z: existing.height + 24,
+          color: '#ffe066',
+          scale: 1.35,
+          life: 1.6,
+          maxLife: 1.6,
+          priority: 'high'
+        })
+      );
     } else {
-      state.floatingTexts.push({
-        id: `ft-${state.nextEntityId++}`,
-        text: `${existing.formName} Lv.${existing.level}!`,
-        x: existing.x,
-        y: existing.y,
-        z: existing.height + 18,
-        color: '#b8f2ff',
-        scale: 1.15,
-        life: 1.25,
-        maxLife: 1.25,
-        priority: 'high'
-      });
+      state.floatingTexts.push(
+        acquireFloatingText({
+          id: `ft-${state.nextEntityId++}`,
+          text: `${existing.formName} Lv.${existing.level}!`,
+          x: existing.x,
+          y: existing.y,
+          z: existing.height + 18,
+          color: '#b8f2ff',
+          scale: 1.15,
+          life: 1.25,
+          maxLife: 1.25,
+          priority: 'high'
+        })
+      );
     }
   } else {
     if (state.companions.length >= MAX_PARTY_SIZE) return false;
@@ -291,18 +305,20 @@ export function applyDraftCard(
       spawnY
     );
     state.companions.push(comp);
-    state.floatingTexts.push({
-      id: `ft-${state.nextEntityId++}`,
-      text: `${comp.formName} joined!`,
-      x: comp.x,
-      y: comp.y,
-      z: comp.height + 18,
-      color: '#d9ffd0',
-      scale: 1.15,
-      life: 1.3,
-      maxLife: 1.3,
-      priority: 'high'
-    });
+    state.floatingTexts.push(
+      acquireFloatingText({
+        id: `ft-${state.nextEntityId++}`,
+        text: `${comp.formName} joined!`,
+        x: comp.x,
+        y: comp.y,
+        z: comp.height + 18,
+        color: '#d9ffd0',
+        scale: 1.15,
+        life: 1.3,
+        maxLife: 1.3,
+        priority: 'high'
+      })
+    );
   }
 
   state.stats.cardsPicked += 1;
@@ -364,18 +380,20 @@ export function skipMorningDraft(state: GameState, dayDuration = 35): boolean {
   state.phase = 'DAY';
   state.phaseTimer = dayDuration;
   state.phaseDuration = dayDuration;
-  state.floatingTexts.push({
-    id: `ft-${state.nextEntityId++}`,
-    text: `SKIPPED! +${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E`,
-    x: state.player.x,
-    y: state.player.y,
-    z: state.player.height + 24,
-    color: '#ffe066',
-    scale: 1.18,
-    life: 1.3,
-    maxLife: 1.3,
-    priority: 'high'
-  });
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text: `SKIPPED! +${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E`,
+      x: state.player.x,
+      y: state.player.y,
+      z: state.player.height + 24,
+      color: '#ffe066',
+      scale: 1.18,
+      life: 1.3,
+      maxLife: 1.3,
+      priority: 'high'
+    })
+  );
   emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
   return true;
 }
@@ -394,18 +412,20 @@ export function pickDraftRelic(state: GameState, relicId: RelicId, dayDuration =
   state.phase = 'DAY';
   state.phaseTimer = dayDuration;
   state.phaseDuration = dayDuration;
-  state.floatingTexts.push({
-    id: `ft-${state.nextEntityId++}`,
-    text: `RELIC: ${def.name}!`,
-    x: state.player.x,
-    y: state.player.y,
-    z: state.player.height + 24,
-    color: '#ffe066',
-    scale: 1.25,
-    life: 1.4,
-    maxLife: 1.4,
-    priority: 'high'
-  });
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text: `RELIC: ${def.name}!`,
+      x: state.player.x,
+      y: state.player.y,
+      z: state.player.height + 24,
+      color: '#ffe066',
+      scale: 1.25,
+      life: 1.4,
+      maxLife: 1.4,
+      priority: 'high'
+    })
+  );
   emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
   return true;
 }

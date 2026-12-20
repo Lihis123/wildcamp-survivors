@@ -120,13 +120,14 @@ export function deserializeRun(rawJson: string): GameState | null {
       return null;
     }
 
-    // Validate species still exist in registry
+    // Validate species still exist in registry & default statuses
     for (const c of candidate.companions) {
       try {
         getSpeciesDef(c.speciesId);
       } catch {
         return null;
       }
+      if (!Array.isArray(c.statuses)) c.statuses = [];
     }
 
     // Filter out any unknown relics gracefully (supports removing deprecated packs)
@@ -177,6 +178,7 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (typeof candidate.player.dashMaxCooldown !== 'number') candidate.player.dashMaxCooldown = 2.4;
     if (typeof candidate.player.dashDirX !== 'number') candidate.player.dashDirX = 1;
     if (typeof candidate.player.dashDirY !== 'number') candidate.player.dashDirY = 0;
+    if (!Array.isArray(candidate.player.statuses)) candidate.player.statuses = [];
 
     // Ensure biome exists (fallback to default biome def if removed)
     const biome = getBiomeDef(candidate.map.biome);

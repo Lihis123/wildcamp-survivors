@@ -58,7 +58,8 @@ function makeCompanion(id: string, speciesId: string, x: number, y: number): Com
     walkPhase: 0,
     hitFlash: 0,
     attackAnim: 0,
-    targetId: null
+    targetId: null,
+    statuses: []
   };
 }
 

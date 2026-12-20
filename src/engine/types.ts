@@ -37,7 +37,7 @@ export type BiomeId = 'woodland' | 'ashen' | 'fen' | 'highlands' | 'ruins' | (st
 
 export type ObstacleKind = 'tree' | 'rock' | 'pillar' | 'pond' | 'ruin_wall';
 
-export type PickupKind = 'timber' | 'berry' | 'charge';
+export type PickupKind = 'timber' | 'berry' | 'charge' | (string & {});
 
 export type EnemyArchetype =
   | 'swarmer'
@@ -74,7 +74,12 @@ export type AffixId =
 
 export type EvolutionBranch = 'a' | 'b';
 
-export type DayEventKind = 'merchant' | 'wounded_ally' | 'blessing_altar' | 'elite_cache';
+export type DayEventKind =
+  | 'merchant'
+  | 'wounded_ally'
+  | 'blessing_altar'
+  | 'elite_cache'
+  | (string & {});
 
 export interface DayEventOption {
   id: string;
@@ -353,6 +358,11 @@ export interface GameEventMap {
     dirX: number;
     dirY: number;
   };
+  onAchievementUnlock: {
+    id: string;
+    name: string;
+    reward: number;
+  };
 }
 
 export type GameEventName = keyof GameEventMap;
@@ -426,6 +436,7 @@ export interface PlayerState {
   dashMaxCooldown: number;
   dashDirX: number;
   dashDirY: number;
+  statuses: StatusInstance[];
 }
 
 export interface CompanionInstance {
@@ -454,6 +465,7 @@ export interface CompanionInstance {
   hitFlash: number;
   attackAnim: number;
   targetId: string | null;
+  statuses: StatusInstance[];
 }
 
 export interface EnemyInstance {
@@ -740,6 +752,9 @@ export interface GameState {
   endlessMode: boolean;
   victoryReached: boolean;
   isDailyRun: boolean;
+  unlockedSpeciesIds?: string[];
+  unlockedRelicIds?: RelicId[];
+  unlockedBiomeIds?: BiomeId[];
   day: number;
   phase: GamePhase;
   phaseTimer: number;

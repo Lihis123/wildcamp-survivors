@@ -114,6 +114,15 @@ export function hasStatus(target: StatusTarget, statusId: StatusId): boolean {
   return false;
 }
 
+export function cleanseStatuses(target: StatusTarget, maxCount = 99): number {
+  let removed = 0;
+  while (removed < maxCount && target.statuses.length > 0) {
+    target.statuses.pop();
+    removed += 1;
+  }
+  return removed;
+}
+
 export function isActionPrevented(target: StatusTarget): boolean {
   for (let i = 0; i < target.statuses.length; i++) {
     const def = getStatusDef(target.statuses[i].id);

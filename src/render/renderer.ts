@@ -2,7 +2,17 @@ import { hasAnyAffordableCampAction } from '../engine/camp';
 import { getBiomeDef, getEnemyDef } from '../content/index';
 import { getElementMeta } from '../engine/elements';
 import { getStatValue } from '../engine/modifiers';
-import type { GameState } from '../engine/types';
+import type {
+  CampStructure,
+  CompanionInstance,
+  DayEvent,
+  EnemyInstance,
+  GameState,
+  Obstacle,
+  Pickup,
+  Projectile,
+  Shrine
+} from '../engine/types';
 import {
   GROUND_TILT,
   createCamera,
@@ -42,9 +52,25 @@ export interface RenderOptions {
   colorBlindGlyphs?: boolean;
 }
 
-interface DrawableItem {
+type DrawCmdKind =
+  | 'obstacle'
+  | 'structure'
+  | 'shrine'
+  | 'dayEvent'
+  | 'pickup'
+  | 'rallyFlag'
+  | 'player'
+  | 'companion'
+  | 'enemy'
+  | 'projectile';
+
+interface DrawCommand {
+  kind: DrawCmdKind;
   sortY: number;
-  draw: () => void;
+  sx: number;
+  sy: number;
+  alpha: number;
+  ref: unknown;
 }
 
 export class Renderer {
@@ -55,7 +81,9 @@ export class Renderer {
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
   private lightSpriteCanvas: HTMLCanvasElement;
-  private drawQueue: DrawableItem[] = [];
+  private drawQueue: DrawCommand[] = [];
+  private activeQueue: DrawCommand[] = [];
+  private drawQueueCount = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -337,9 +365,30 @@ export class Renderer {
       drawGroundShadow(ctx, sp.x, sp.y, pr.radius * 0.9, pr.z, zoom, 0.24);
     }
 
-    // 4. Y-Sorted 2.5D upright draw queue (reused array to cut per-frame GC)
-    const drawQueue = this.drawQueue;
-    drawQueue.length = 0;
+    // 4. Y-Sorted 2.5D upright draw queue (reused tagged structs — zero per-frame closures)
+    this.drawQueueCount = 0;
+    const pushCmd = (
+      kind: DrawCmdKind,
+      sortY: number,
+      sx: number,
+      sy: number,
+      ref: unknown,
+      alpha = 1
+    ) => {
+      const idx = this.drawQueueCount++;
+      let cmd = this.drawQueue[idx];
+      if (!cmd) {
+        cmd = { kind, sortY, sx, sy, alpha, ref };
+        this.drawQueue[idx] = cmd;
+      } else {
+        cmd.kind = kind;
+        cmd.sortY = sortY;
+        cmd.sx = sx;
+        cmd.sy = sy;
+        cmd.alpha = alpha;
+        cmd.ref = ref;
+      }
+    };
 
     for (const obs of state.map.obstacles) {
       if (obs.kind === 'pond') continue;
@@ -350,112 +399,115 @@ export class Renderer {
         state.player.y < obs.y &&
         state.player.y > obs.y - obs.height * 1.35 &&
         Math.abs(state.player.x - obs.x) < obs.radius * 1.5;
-      drawQueue.push({
-        sortY: obs.y,
-        draw: () => drawObstacle25D(ctx, sp.x, sp.y, obs, zoom, palette, behindObs ? 0.52 : 1)
-      });
+      pushCmd('obstacle', obs.y, sp.x, sp.y, obs, behindObs ? 0.52 : 1);
     }
 
     for (const st of state.camp.structures) {
       const sp = worldToScreen(st.x, st.y, 0, cam, vp);
-      drawQueue.push({
-        sortY: st.y,
-        draw: () => drawCampStructure25D(ctx, sp.x, sp.y, st, state.camp, zoom, state.time)
-      });
+      pushCmd('structure', st.y, sp.x, sp.y, st);
     }
 
     for (const shrine of state.map.shrines) {
       const sp = worldToScreen(shrine.x, shrine.y, 0, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -140 || sp.y > vp.height + 140) continue;
-      drawQueue.push({
-        sortY: shrine.y,
-        draw: () => drawShrine25D(ctx, sp.x, sp.y, shrine, zoom, state.time)
-      });
+      pushCmd('shrine', shrine.y, sp.x, sp.y, shrine);
     }
 
     for (const ev of state.map.dayEvents ?? []) {
       if (ev.resolved) continue;
       const sp = worldToScreen(ev.x, ev.y, 0, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -140 || sp.y > vp.height + 140) continue;
-      drawQueue.push({
-        sortY: ev.y,
-        draw: () => drawDayEvent25D(ctx, sp.x, sp.y, ev, zoom, state.time)
-      });
+      pushCmd('dayEvent', ev.y, sp.x, sp.y, ev);
     }
 
     for (const p of state.map.pickups) {
       if (p.collected) continue;
       const sp = worldToScreen(p.x, p.y, 0, cam, vp);
-      drawQueue.push({
-        sortY: p.y,
-        draw: () => drawPickup25D(ctx, sp.x, sp.y, p, zoom)
-      });
+      pushCmd('pickup', p.y, sp.x, sp.y, p);
     }
 
     if (state.rallyPoint) {
       const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
-      const rPoint = state.rallyPoint;
-      drawQueue.push({
-        sortY: rPoint.y,
-        draw: () => {
-          ctx.save();
-          ctx.strokeStyle = '#6b4e16';
-          ctx.lineWidth = Math.max(2, 3 * zoom);
-          ctx.beginPath();
-          ctx.moveTo(rp.x, rp.y);
-          ctx.lineTo(rp.x, rp.y - 36 * zoom);
-          ctx.stroke();
-          ctx.fillStyle = '#ffd166';
-          ctx.beginPath();
-          ctx.moveTo(rp.x, rp.y - 36 * zoom);
-          ctx.lineTo(rp.x + 18 * zoom, rp.y - 29 * zoom);
-          ctx.lineTo(rp.x, rp.y - 22 * zoom);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-      });
+      pushCmd('rallyFlag', state.rallyPoint.y, rp.x, rp.y, null);
     }
 
-    drawQueue.push({
-      sortY: state.player.y,
-      draw: () => {
-        const sp = worldToScreen(state.player.x, state.player.y, state.player.z, cam, vp);
-        drawPlayer25D(ctx, sp.x, sp.y, state.player, zoom);
-      }
-    });
+    {
+      const sp = worldToScreen(state.player.x, state.player.y, state.player.z, cam, vp);
+      pushCmd('player', state.player.y, sp.x, sp.y, state.player);
+    }
 
     for (const c of state.companions) {
-      drawQueue.push({
-        sortY: c.y,
-        draw: () => {
-          const sp = worldToScreen(c.x, c.y, c.z, cam, vp);
-          drawCompanion25D(ctx, sp.x, sp.y, c, zoom, state.time, colorBlindGlyphs);
-        }
-      });
+      const sp = worldToScreen(c.x, c.y, c.z, cam, vp);
+      pushCmd('companion', c.y, sp.x, sp.y, c);
     }
 
     for (const e of state.enemies) {
       const sp = worldToScreen(e.x, e.y, e.z, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -160 || sp.y > vp.height + 120) continue;
-      drawQueue.push({
-        sortY: e.y,
-        draw: () => drawEnemy25D(ctx, sp.x, sp.y, e, zoom, colorBlindGlyphs)
-      });
+      pushCmd('enemy', e.y, sp.x, sp.y, e);
     }
 
     for (const pr of state.projectiles) {
-      drawQueue.push({
-        sortY: pr.y,
-        draw: () => {
-          const sp = worldToScreen(pr.x, pr.y, pr.z, cam, vp);
-          drawProjectile(ctx, sp.x, sp.y, pr, zoom);
-        }
-      });
+      const sp = worldToScreen(pr.x, pr.y, pr.z, cam, vp);
+      pushCmd('projectile', pr.y, sp.x, sp.y, pr);
     }
 
-    drawQueue.sort((a, b) => a.sortY - b.sortY);
-    for (const item of drawQueue) item.draw();
+    const active = this.activeQueue;
+    active.length = this.drawQueueCount;
+    for (let i = 0; i < this.drawQueueCount; i++) {
+      active[i] = this.drawQueue[i];
+    }
+    active.sort((a, b) => a.sortY - b.sortY);
+
+    for (let i = 0; i < this.drawQueueCount; i++) {
+      const cmd = active[i];
+      switch (cmd.kind) {
+        case 'obstacle':
+          drawObstacle25D(ctx, cmd.sx, cmd.sy, cmd.ref as Obstacle, zoom, palette, cmd.alpha);
+          break;
+        case 'structure':
+          drawCampStructure25D(ctx, cmd.sx, cmd.sy, cmd.ref as CampStructure, state.camp, zoom, state.time);
+          break;
+        case 'shrine':
+          drawShrine25D(ctx, cmd.sx, cmd.sy, cmd.ref as Shrine, zoom, state.time);
+          break;
+        case 'dayEvent':
+          drawDayEvent25D(ctx, cmd.sx, cmd.sy, cmd.ref as DayEvent, zoom, state.time);
+          break;
+        case 'pickup':
+          drawPickup25D(ctx, cmd.sx, cmd.sy, cmd.ref as Pickup, zoom);
+          break;
+        case 'rallyFlag':
+          ctx.save();
+          ctx.strokeStyle = '#6b4e16';
+          ctx.lineWidth = Math.max(2, 3 * zoom);
+          ctx.beginPath();
+          ctx.moveTo(cmd.sx, cmd.sy);
+          ctx.lineTo(cmd.sx, cmd.sy - 36 * zoom);
+          ctx.stroke();
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.moveTo(cmd.sx, cmd.sy - 36 * zoom);
+          ctx.lineTo(cmd.sx + 18 * zoom, cmd.sy - 29 * zoom);
+          ctx.lineTo(cmd.sx, cmd.sy - 22 * zoom);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+          break;
+        case 'player':
+          drawPlayer25D(ctx, cmd.sx, cmd.sy, state.player, zoom);
+          break;
+        case 'companion':
+          drawCompanion25D(ctx, cmd.sx, cmd.sy, cmd.ref as CompanionInstance, zoom, state.time, colorBlindGlyphs);
+          break;
+        case 'enemy':
+          drawEnemy25D(ctx, cmd.sx, cmd.sy, cmd.ref as EnemyInstance, zoom, colorBlindGlyphs);
+          break;
+        case 'projectile':
+          drawProjectile(ctx, cmd.sx, cmd.sy, cmd.ref as Projectile, zoom);
+          break;
+      }
+    }
 
     // 5. Atmospheric Dusk/Night lighting cutout pass (Don't Starve mood)
     const darkness = this.computeDarkness(state);

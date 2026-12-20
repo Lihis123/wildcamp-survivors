@@ -132,7 +132,12 @@ export function continueIntoEndless(state: GameState): boolean {
 export function beginNextMorning(state: GameState): void {
   state.day += 1;
   applyDawnCampRecovery(state.camp);
-  state.map = generateDynamicMap(state.runSeed, state.day, state.map.biome);
+  state.map = generateDynamicMap(
+    state.runSeed,
+    state.day,
+    state.map.biome,
+    state.unlockedBiomeIds
+  );
   state.wave.activeBuffs = [];
 
   state.player.x = 0;

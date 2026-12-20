@@ -1,11 +1,15 @@
 import { SoundEngine } from './audio/soundEngine';
 import { assertValidRegistry } from './content/index';
 import {
+  attachAchievementWatcher,
   loadMetaProfile,
   parseSeedInput,
   recordRunToMeta,
   saveMetaProfile,
+  unlockBiome,
   unlockMetaPerk,
+  unlockRelic,
+  unlockSpecies,
   unlockTrainer
 } from './engine/meta';
 import {
@@ -58,19 +62,36 @@ function applyReducedMotionClass(): void {
 }
 applyReducedMotionClass();
 
-let state = createNewGame(undefined, {
-  trainerId: metaProfile.selectedTrainerId,
-  heatLevel: metaProfile.selectedHeatLevel,
-  unlockedPerks: metaProfile.unlockedPerks
-});
+function makeRunOptions(isDailyRun = false) {
+  return {
+    trainerId: metaProfile.selectedTrainerId,
+    heatLevel: metaProfile.selectedHeatLevel,
+    isDailyRun,
+    unlockedPerks: metaProfile.unlockedPerks,
+    unlockedSpeciesIds: metaProfile.unlockedSpecies,
+    unlockedRelicIds: metaProfile.unlockedRelics,
+    unlockedBiomeIds: metaProfile.unlockedBiomes
+  };
+}
+
+let state = createNewGame(undefined, makeRunOptions());
 let detachAudio = soundEngine.attachToState(state);
+let detachAchievements = attachAchievementWatcher(state, metaProfile, () => {
+  saveMetaProfile(metaProfile);
+  soundEngine.playUpgrade();
+});
 let paused = false;
 let lastObservedPhase: GamePhase = state.phase;
 let runRecordedToMeta = false;
 
-function reattachAudio(): void {
+function reattachWatchers(): void {
   detachAudio();
+  detachAchievements();
   detachAudio = soundEngine.attachToState(state);
+  detachAchievements = attachAchievementWatcher(state, metaProfile, () => {
+    saveMetaProfile(metaProfile);
+    soundEngine.playUpgrade();
+  });
 }
 
 const unlockAudioOnce = () => {
@@ -81,13 +102,8 @@ document.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 function startFreshRun(seed?: number, isDailyRun = false): void {
   clearSavedRun();
-  state = createNewGame(seed, {
-    trainerId: metaProfile.selectedTrainerId,
-    heatLevel: metaProfile.selectedHeatLevel,
-    isDailyRun,
-    unlockedPerks: metaProfile.unlockedPerks
-  });
-  reattachAudio();
+  state = createNewGame(seed, makeRunOptions(isDailyRun));
+  reattachWatchers();
   runRecordedToMeta = false;
   paused = false;
   input.reset();
@@ -110,7 +126,7 @@ const dialogs = new DialogsController({
       return;
     }
     state = loaded;
-    reattachAudio();
+    reattachWatchers();
     runRecordedToMeta = false;
     paused = false;
     input.reset();
@@ -180,12 +196,8 @@ const dialogs = new DialogsController({
   onReturnToTitle: () => {
     paused = false;
     input.reset();
-    state = createNewGame(undefined, {
-      trainerId: metaProfile.selectedTrainerId,
-      heatLevel: metaProfile.selectedHeatLevel,
-      unlockedPerks: metaProfile.unlockedPerks
-    });
-    reattachAudio();
+    state = createNewGame(undefined, makeRunOptions());
+    reattachWatchers();
     lastObservedPhase = 'TITLE';
     runRecordedToMeta = false;
     dialogs.showTitle(getSavedRunSummary(), metaProfile);
@@ -210,6 +222,24 @@ const dialogs = new DialogsController({
   },
   onUnlockTrainer: (trainerId) => {
     if (unlockTrainer(metaProfile, trainerId)) {
+      saveMetaProfile(metaProfile);
+      dialogs.refreshMeta(metaProfile);
+    }
+  },
+  onUnlockSpecies: (speciesId) => {
+    if (unlockSpecies(metaProfile, speciesId)) {
+      saveMetaProfile(metaProfile);
+      dialogs.refreshMeta(metaProfile);
+    }
+  },
+  onUnlockRelic: (relicId) => {
+    if (unlockRelic(metaProfile, relicId)) {
+      saveMetaProfile(metaProfile);
+      dialogs.refreshMeta(metaProfile);
+    }
+  },
+  onUnlockBiome: (biomeId) => {
+    if (unlockBiome(metaProfile, biomeId)) {
       saveMetaProfile(metaProfile);
       dialogs.refreshMeta(metaProfile);
     }

@@ -1,5 +1,6 @@
 import {
   ENEMY_ARCHETYPES_LIVE,
+  getAffixDef,
   getAllAffixes,
   getAllBosses,
   getAllEnemies,
@@ -47,12 +48,19 @@ export function createEnemyInstance(
   const bossDef = isBoss ? (def as EnemyDef & { specialCooldown?: number }) : undefined;
 
   const baseMaxHp = Math.round(def.baseHp * hpScale);
-  const hasShielded = affixes.includes('shielded');
-  const hasHasted = affixes.includes('hasted');
-  const hasShifting = affixes.includes('shifting');
-  const maxShield = hasShielded ? Math.round(baseMaxHp * 0.45) : 0;
+  let shieldPct = 0;
+  let affixSpeedMult = 1;
+  let affixCdMult = 1;
+  for (let i = 0; i < affixes.length; i++) {
+    const af = getAffixDef(affixes[i]);
+    if (!af) continue;
+    if (af.shieldPctOfMaxHp) shieldPct += af.shieldPctOfMaxHp;
+    if (af.speedMult) affixSpeedMult *= af.speedMult;
+    if (af.attackCooldownMult) affixCdMult *= af.attackCooldownMult;
+  }
+  const maxShield = shieldPct > 0 ? Math.round(baseMaxHp * shieldPct) : 0;
 
-  return {
+  const enemy: EnemyInstance = {
     id,
     archetype,
     element,
@@ -66,10 +74,10 @@ export function createEnemyInstance(
     height: def.height,
     hp: baseMaxHp,
     maxHp: baseMaxHp,
-    speed: def.speed * spdScale * (hasHasted ? 1.35 : 1),
+    speed: def.speed * spdScale * affixSpeedMult,
     damage: Math.round(def.damage * dmgScale),
     attackRange: def.attackRange,
-    attackCooldown: hasHasted ? 0.15 : 0.2,
+    attackCooldown: Math.max(0.05, 0.2 * affixCdMult),
     attackWindupTimer: 0,
     attackWindupDuration: 0,
     windupTargetKind: null,
@@ -87,11 +95,16 @@ export function createEnemyInstance(
     affixes: affixes.slice(),
     shield: maxShield,
     maxShield,
-    shiftTimer: hasShifting ? 4.0 : 0,
+    shiftTimer: 0,
     bossPhase: 1,
     specialTimer: bossDef?.specialCooldown ?? 5.5,
     isBoss
   };
+
+  for (let i = 0; i < affixes.length; i++) {
+    getAffixDef(affixes[i])?.onSpawn?.(enemy, day, safeHeat);
+  }
+  return enemy;
 }
 
 function pickWeightedEnemy(rng: () => number, pool: readonly EnemyDef[]): EnemyDef {

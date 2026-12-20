@@ -1,4 +1,4 @@
-import { releaseProjectile } from '../pool';
+import { acquireEffect, releaseProjectile } from '../pool';
 import type { EnemyInstance, GameState, Projectile } from '../types';
 import type { SpatialHash } from '../spatialHash';
 import {
@@ -16,17 +16,19 @@ function detonateProjectileSplash(
   enemyGrid: SpatialHash<EnemyInstance>,
   z = 0
 ): void {
-  state.effects.push({
-    id: `fx-${state.nextEntityId++}`,
-    kind: 'ring',
-    x: p.x,
-    y: p.y,
-    z,
-    color: p.color,
-    radius: p.splashRadius,
-    life: 0.28,
-    maxLife: 0.28
-  });
+  state.effects.push(
+    acquireEffect({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'ring',
+      x: p.x,
+      y: p.y,
+      z,
+      color: p.color,
+      radius: p.splashRadius,
+      life: 0.28,
+      maxLife: 0.28
+    })
+  );
   const victims = enemyGrid.queryRadius(p.x, p.y, p.splashRadius);
   for (const e of victims) {
     if (e.hp <= 0) continue;
@@ -131,7 +133,7 @@ export const projectileSystem: SimulationSystem = {
         }
       } else {
         if (Math.hypot(p.x - state.player.x, p.y - state.player.y) <= state.player.radius + p.radius) {
-          applyDamageToPlayer(state, p.damage, p.element, p.sourceId);
+          applyDamageToPlayer(state, p.damage, p.element, p.sourceId, p.statusSpec);
           state.projectiles.splice(i, 1);
           releaseProjectile(p);
           continue;
@@ -140,7 +142,7 @@ export const projectileSystem: SimulationSystem = {
         for (const comp of state.companions) {
           if (comp.fainted) continue;
           if (Math.hypot(p.x - comp.x, p.y - comp.y) <= comp.radius + p.radius) {
-            applyDamageToCompanion(state, comp, p.damage, p.element, p.sourceId);
+            applyDamageToCompanion(state, comp, p.damage, p.element, p.sourceId, p.statusSpec);
             hitAlly = true;
             break;
           }
