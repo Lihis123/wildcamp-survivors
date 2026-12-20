@@ -1,3 +1,4 @@
+import { releaseProjectile } from '../pool';
 import type { EnemyInstance, GameState, Projectile } from '../types';
 import type { SpatialHash } from '../spatialHash';
 import {
@@ -80,6 +81,7 @@ export const projectileSystem: SimulationSystem = {
           detonateProjectileSplash(state, p, enemyGrid, 0);
         }
         state.projectiles.splice(i, 1);
+        releaseProjectile(p);
         continue;
       }
 
@@ -94,6 +96,7 @@ export const projectileSystem: SimulationSystem = {
       }
       if (hitWall) {
         state.projectiles.splice(i, 1);
+        releaseProjectile(p);
         continue;
       }
 
@@ -122,11 +125,15 @@ export const projectileSystem: SimulationSystem = {
             }
           }
         }
-        if (consumed) state.projectiles.splice(i, 1);
+        if (consumed) {
+          state.projectiles.splice(i, 1);
+          releaseProjectile(p);
+        }
       } else {
         if (Math.hypot(p.x - state.player.x, p.y - state.player.y) <= state.player.radius + p.radius) {
           applyDamageToPlayer(state, p.damage, p.element, p.sourceId);
           state.projectiles.splice(i, 1);
+          releaseProjectile(p);
           continue;
         }
         let hitAlly = false;
@@ -140,6 +147,7 @@ export const projectileSystem: SimulationSystem = {
         }
         if (hitAlly) {
           state.projectiles.splice(i, 1);
+          releaseProjectile(p);
           continue;
         }
         if (Math.hypot(p.x - state.camp.x, p.y - state.camp.y) <= state.camp.radius + p.radius) {
@@ -156,6 +164,7 @@ export const projectileSystem: SimulationSystem = {
             { priority: 'normal' }
           );
           state.projectiles.splice(i, 1);
+          releaseProjectile(p);
         }
       }
     }

@@ -14,11 +14,13 @@ import type { CompanionInstance, EnemyInstance } from '../types';
 import { resolveCircleCollisions } from './collision';
 import {
   addFloatingText,
+  addHitstop,
   addShake,
   applyCampHit,
   applyDamageToCompanion,
   applyDamageToPlayer,
-  dealDamageToEnemy
+  dealDamageToEnemy,
+  spawnBurstParticles
 } from './combat';
 import type { SimulationSystem } from './types';
 
@@ -260,6 +262,8 @@ export const enemySystem: SimulationSystem = {
         if (e.bossPhase === 1 && e.hp / e.maxHp <= (bDef.phase2Threshold ?? 0.5)) {
           e.bossPhase = 2;
           e.speed *= 1.25;
+          addHitstop(state, 0.05);
+          spawnBurstParticles(state, e.x, e.y, e.height * 0.5, '#ff5f6d', 16, 1.3);
           state.effects.push({
             id: `fx-${state.nextEntityId++}`,
             kind: 'burst',
@@ -597,6 +601,19 @@ export const enemySystem: SimulationSystem = {
           }
         }
 
+        spawnBurstParticles(
+          state,
+          e.x,
+          e.y,
+          e.height * 0.45,
+          getElementMeta(e.element).light,
+          e.isBoss ? 22 : e.affixes.length > 0 ? 12 : 7,
+          e.isBoss ? 1.45 : 1
+        );
+        if (e.isBoss) {
+          addHitstop(state, 0.08);
+          addShake(state, 9, 0.35);
+        }
         state.effects.push({
           id: `fx-${state.nextEntityId++}`,
           kind: 'ring',

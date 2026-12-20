@@ -34,7 +34,8 @@ export function updateCamera(
   cam: Camera,
   state: GameState,
   vp: Viewport,
-  dt: number
+  dt: number,
+  allowShake = true
 ): void {
   const targetZoom = computeTargetZoom(vp.width, vp.height);
   cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 6);
@@ -59,7 +60,7 @@ export function updateCamera(
   cam.x += (targetX - cam.x) * follow;
   cam.y += (targetY - cam.y) * follow;
 
-  if (state.shakeTimer > 0 && state.shakeIntensity > 0) {
+  if (allowShake && state.shakeTimer > 0 && state.shakeIntensity > 0) {
     const s = state.shakeIntensity * (state.shakeTimer > 0.2 ? 1 : state.shakeTimer / 0.2);
     cam.shakeX = (Math.random() - 0.5) * 2 * s;
     cam.shakeY = (Math.random() - 0.5) * 2 * s;

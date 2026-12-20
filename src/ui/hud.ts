@@ -19,6 +19,7 @@ export interface HudActions {
   onDash: () => void;
   onRecall: () => void;
   onBurst: () => void;
+  onDismissTip: (tipId: string) => void;
 }
 
 function formatTimer(seconds: number): string {
@@ -58,6 +59,10 @@ export class HudController {
   private btnBurst = document.getElementById('btn-burst') as HTMLButtonElement;
   private burstFill = document.getElementById('hud-burst-fill') as HTMLElement;
   private burstText = document.getElementById('hud-burst-text') as HTMLElement;
+  private tipBanner = document.getElementById('hud-tip') as HTMLElement | null;
+  private tipText = document.getElementById('hud-tip-text') as HTMLElement | null;
+  private btnDismissTip = document.getElementById('btn-dismiss-tip') as HTMLButtonElement | null;
+  private activeTipId: string | null = null;
 
   private partySlots = new Map<string, PartySlotRefs>();
   private lastPartyIdsSig = '';
@@ -70,6 +75,25 @@ export class HudController {
     this.btnDash?.addEventListener('click', () => actions.onDash());
     this.btnRecall.addEventListener('click', () => actions.onRecall());
     this.btnBurst.addEventListener('click', () => actions.onBurst());
+    this.btnDismissTip?.addEventListener('click', () => {
+      if (this.activeTipId) {
+        actions.onDismissTip(this.activeTipId);
+        this.setTip(null);
+      }
+    });
+  }
+
+  setTip(tip: { id: string; text: string } | null): void {
+    if (!this.tipBanner || !this.tipText) return;
+    if (!tip) {
+      this.activeTipId = null;
+      this.tipBanner.hidden = true;
+      return;
+    }
+    if (this.activeTipId === tip.id && !this.tipBanner.hidden) return;
+    this.activeTipId = tip.id;
+    this.tipText.textContent = tip.text;
+    this.tipBanner.hidden = false;
   }
 
   update(state: GameState): void {

@@ -139,6 +139,12 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (!Array.isArray(candidate.modifiers)) {
       candidate.modifiers = [];
     }
+    if (!Array.isArray(candidate.particles)) {
+      candidate.particles = [];
+    }
+    if (typeof candidate.hitstopTimer !== 'number') {
+      candidate.hitstopTimer = 0;
+    }
     if (!Array.isArray(candidate.draftRelics)) {
       candidate.draftRelics = [];
     }

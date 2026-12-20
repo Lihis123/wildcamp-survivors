@@ -565,6 +565,19 @@ export interface VisualEffect {
   maxLife: number;
 }
 
+export interface Particle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface FloatingText {
   id: string;
   text: string;
@@ -740,6 +753,8 @@ export interface GameState {
   zones: GroundZone[];
   effects: VisualEffect[];
   floatingTexts: FloatingText[];
+  particles: Particle[];
+  hitstopTimer: number;
   map: MapData;
   wave: WaveState;
   draftCards: DraftCard[];

@@ -36,6 +36,12 @@ export interface JoystickVisual {
   currentY: number;
 }
 
+export interface RenderOptions {
+  screenShake?: boolean;
+  reducedMotion?: boolean;
+  colorBlindGlyphs?: boolean;
+}
+
 interface DrawableItem {
   sortY: number;
   draw: () => void;
@@ -48,6 +54,8 @@ export class Renderer {
   readonly viewport: Viewport;
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
+  private lightSpriteCanvas: HTMLCanvasElement;
+  private drawQueue: DrawableItem[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -65,6 +73,19 @@ export class Renderer {
       throw new Error('Could not acquire lighting canvas context.');
     }
     this.lightCtx = lCtx;
+
+    // Pre-bake a reusable radial gradient sprite so lighting never allocates per-frame gradients
+    this.lightSpriteCanvas = document.createElement('canvas');
+    this.lightSpriteCanvas.width = 128;
+    this.lightSpriteCanvas.height = 128;
+    const sCtx = this.lightSpriteCanvas.getContext('2d');
+    if (sCtx) {
+      const grad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(0,0,0,1)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 128, 128);
+    }
   }
 
   resize(): void {
@@ -91,9 +112,18 @@ export class Renderer {
     }
   }
 
-  render(state: GameState, dt: number, joystick: JoystickVisual): void {
+  render(
+    state: GameState,
+    dt: number,
+    joystick: JoystickVisual,
+    options: RenderOptions = {}
+  ): void {
+    const reducedMotion = Boolean(options.reducedMotion);
+    const allowShake = (options.screenShake ?? true) && !reducedMotion;
+    const colorBlindGlyphs = Boolean(options.colorBlindGlyphs);
+
     this.resize();
-    updateCamera(this.camera, state, this.viewport, dt);
+    updateCamera(this.camera, state, this.viewport, dt, allowShake);
 
     const ctx = this.ctx;
     const cam = this.camera;
@@ -194,7 +224,7 @@ export class Renderer {
     for (const portal of state.map.portals) {
       const sp = worldToScreen(portal.x, portal.y, 0, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -120 || sp.y > vp.height + 120) continue;
-      drawPortal(ctx, sp.x, sp.y, portal, zoom, state.time);
+      drawPortal(ctx, sp.x, sp.y, portal, zoom, state.time, colorBlindGlyphs);
     }
 
     if (state.rallyPoint) {
@@ -307,8 +337,9 @@ export class Renderer {
       drawGroundShadow(ctx, sp.x, sp.y, pr.radius * 0.9, pr.z, zoom, 0.24);
     }
 
-    // 4. Y-Sorted 2.5D upright draw queue
-    const drawQueue: DrawableItem[] = [];
+    // 4. Y-Sorted 2.5D upright draw queue (reused array to cut per-frame GC)
+    const drawQueue = this.drawQueue;
+    drawQueue.length = 0;
 
     for (const obs of state.map.obstacles) {
       if (obs.kind === 'pond') continue;
@@ -399,7 +430,7 @@ export class Renderer {
         sortY: c.y,
         draw: () => {
           const sp = worldToScreen(c.x, c.y, c.z, cam, vp);
-          drawCompanion25D(ctx, sp.x, sp.y, c, zoom, state.time);
+          drawCompanion25D(ctx, sp.x, sp.y, c, zoom, state.time, colorBlindGlyphs);
         }
       });
     }
@@ -409,7 +440,7 @@ export class Renderer {
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -160 || sp.y > vp.height + 120) continue;
       drawQueue.push({
         sortY: e.y,
-        draw: () => drawEnemy25D(ctx, sp.x, sp.y, e, zoom)
+        draw: () => drawEnemy25D(ctx, sp.x, sp.y, e, zoom, colorBlindGlyphs)
       });
     }
 
@@ -432,7 +463,7 @@ export class Renderer {
       this.renderLightingOverlay(state, darkness);
     }
 
-    // 6. Combat visual effects & floating damage numbers (above darkness so combat pops)
+    // 6. Combat visual effects, particles & floating damage numbers (above darkness so combat pops)
     for (const fx of state.effects) {
       const sp = worldToScreen(fx.x, fx.y, fx.z, cam, vp);
       if (fx.targetX !== undefined && fx.targetY !== undefined) {
@@ -441,6 +472,23 @@ export class Renderer {
       } else {
         drawEffect(ctx, sp.x, sp.y, fx, zoom);
       }
+    }
+
+    if (state.particles.length > 0) {
+      const step = reducedMotion ? 2 : 1;
+      ctx.save();
+      for (let i = 0; i < state.particles.length; i += step) {
+        const pt = state.particles[i];
+        const sp = worldToScreen(pt.x, pt.y, pt.z, cam, vp);
+        const alpha = Math.max(0, Math.min(1, pt.life / Math.max(0.01, pt.maxLife)));
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        const r = Math.max(1.2, pt.size * zoom * (0.55 + alpha * 0.45));
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     ctx.save();
@@ -530,19 +578,15 @@ export class Renderer {
     lCtx.fillRect(0, 0, lw, lh);
 
     lCtx.globalCompositeOperation = 'destination-out';
+    const lightSprite = this.lightSpriteCanvas;
     const punchLight = (wx: number, wy: number, wz: number, radius: number, strength = 1) => {
       const sp = worldToScreen(wx, wy, wz, this.camera, this.viewport);
       const lx = sp.x * sxScale;
       const ly = sp.y * syScale;
       const lr = radius * zoom * sxScale;
       if (lx + lr < 0 || lx - lr > lw || ly + lr < 0 || ly - lr > lh) return;
-      const grad = lCtx.createRadialGradient(lx, ly, lr * 0.1, lx, ly, lr);
-      grad.addColorStop(0, `rgba(0,0,0,${strength})`);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      lCtx.fillStyle = grad;
-      lCtx.beginPath();
-      lCtx.arc(lx, ly, lr, 0, Math.PI * 2);
-      lCtx.fill();
+      lCtx.globalAlpha = strength;
+      lCtx.drawImage(lightSprite, lx - lr, ly - lr, lr * 2, lr * 2);
     };
 
     // Campfire warm glow (scales with campfireLightRadius modifier) + lanterns + watchtowers + totem
@@ -574,6 +618,7 @@ export class Renderer {
     }
 
     // Draw lightmap onto main canvas
+    lCtx.globalAlpha = 1;
     this.ctx.drawImage(this.lightCanvas, 0, 0, this.viewport.width, this.viewport.height);
   }
 

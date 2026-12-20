@@ -1,5 +1,6 @@
 import { getElementMeta } from './elements';
 import { createEnemyInstance } from './enemies';
+import { acquireProjectile } from './pool';
 import type { SpatialHash } from './spatialHash';
 import { applyStatus } from './statuses';
 import type {
@@ -163,33 +164,35 @@ export function executeEffects(
         for (let k = 0; k < count; k++) {
           const offset = (k - (count - 1) / 2) * spread;
           const a = baseAngle + offset;
-          state.projectiles.push({
-            id: `proj-${state.nextEntityId++}`,
-            owner: 'companion',
-            sourceId: ctx.casterId,
-            sourceSpeciesId: ctx.speciesId,
-            element: ctx.element,
-            x: ctx.x,
-            y: ctx.y,
-            z: ctx.z + spawnZ,
-            vx: Math.cos(a) * eff.speed,
-            vy: Math.sin(a) * eff.speed,
-            vz: 0,
-            gravity: 0,
-            radius,
-            damage: dmg,
-            pierce,
-            hitIds: [],
-            life: eff.life,
-            maxLife: eff.life,
-            splashRadius,
-            statusSpec,
-            onLandZone:
-              eff.onLandZone && splashRadius > 0
-                ? buildLandZone(eff.onLandZone, splashRadius, ctx)
-                : undefined,
-            color
-          });
+          state.projectiles.push(
+            acquireProjectile({
+              id: `proj-${state.nextEntityId++}`,
+              owner: 'companion',
+              sourceId: ctx.casterId,
+              sourceSpeciesId: ctx.speciesId,
+              element: ctx.element,
+              x: ctx.x,
+              y: ctx.y,
+              z: ctx.z + spawnZ,
+              vx: Math.cos(a) * eff.speed,
+              vy: Math.sin(a) * eff.speed,
+              vz: 0,
+              gravity: 0,
+              radius,
+              damage: dmg,
+              pierce,
+              hitIds: [],
+              life: eff.life,
+              maxLife: eff.life,
+              splashRadius,
+              statusSpec,
+              onLandZone:
+                eff.onLandZone && splashRadius > 0
+                  ? buildLandZone(eff.onLandZone, splashRadius, ctx)
+                  : undefined,
+              color
+            })
+          );
         }
         break;
       }
@@ -214,32 +217,34 @@ export function executeEffects(
         for (let k = 0; k < count; k++) {
           const offset = (k - (count - 1) / 2) * spread;
           const a = baseAngle + offset;
-          state.projectiles.push({
-            id: `proj-${state.nextEntityId++}`,
-            owner: 'companion',
-            sourceId: ctx.casterId,
-            sourceSpeciesId: ctx.speciesId,
-            element: ctx.element,
-            x: ctx.x,
-            y: ctx.y,
-            z: ctx.z + spawnZ,
-            vx: Math.cos(a) * speed,
-            vy: Math.sin(a) * speed,
-            vz,
-            gravity: ABILITY_GRAVITY,
-            radius,
-            damage: dmg,
-            pierce: 0,
-            hitIds: [],
-            life: eff.flightTime + 0.08,
-            maxLife: eff.flightTime + 0.08,
-            splashRadius,
-            statusSpec,
-            onLandZone: eff.onLandZone
-              ? buildLandZone(eff.onLandZone, splashRadius, ctx)
-              : undefined,
-            color
-          });
+          state.projectiles.push(
+            acquireProjectile({
+              id: `proj-${state.nextEntityId++}`,
+              owner: 'companion',
+              sourceId: ctx.casterId,
+              sourceSpeciesId: ctx.speciesId,
+              element: ctx.element,
+              x: ctx.x,
+              y: ctx.y,
+              z: ctx.z + spawnZ,
+              vx: Math.cos(a) * speed,
+              vy: Math.sin(a) * speed,
+              vz,
+              gravity: ABILITY_GRAVITY,
+              radius,
+              damage: dmg,
+              pierce: 0,
+              hitIds: [],
+              life: eff.flightTime + 0.08,
+              maxLife: eff.flightTime + 0.08,
+              splashRadius,
+              statusSpec,
+              onLandZone: eff.onLandZone
+                ? buildLandZone(eff.onLandZone, splashRadius, ctx)
+                : undefined,
+              color
+            })
+          );
         }
         break;
       }

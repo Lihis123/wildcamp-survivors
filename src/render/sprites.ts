@@ -22,6 +22,49 @@ import { GROUND_TILT } from './projection';
 export type { BiomePalette };
 export const BIOME_PALETTES: Record<string, BiomePalette> = BIOME_PALETTES_LIVE;
 
+let cachedLanternGlowCanvas: HTMLCanvasElement | null = null;
+function getLanternGlowCanvas(): HTMLCanvasElement | null {
+  if (cachedLanternGlowCanvas) return cachedLanternGlowCanvas;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const gCtx = c.getContext('2d');
+  if (!gCtx) return null;
+  const grad = gCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255, 224, 130, 0.95)');
+  grad.addColorStop(1, 'rgba(255, 168, 56, 0)');
+  gCtx.fillStyle = grad;
+  gCtx.fillRect(0, 0, 64, 64);
+  cachedLanternGlowCanvas = c;
+  return c;
+}
+
+function drawElementGlyphBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  glyph: string,
+  highContrast: boolean
+): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = highContrast ? '#ffffff' : '#0e1117';
+  ctx.lineWidth = highContrast ? 1.8 : 1.1;
+  ctx.stroke();
+  if (radius >= 4.8) {
+    ctx.fillStyle = '#0e1117';
+    ctx.font = `900 ${Math.max(7, Math.round(radius * 1.45))}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(glyph, x, y + 0.5);
+  }
+}
+
 export function drawGroundShadow(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -345,13 +388,16 @@ export function drawCampStructure25D(
 
     const lx = sx + 10 * zoom;
     const ly = sy - h + 10 * zoom;
-    const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 16 * zoom);
-    glow.addColorStop(0, 'rgba(255, 224, 130, 0.95)');
-    glow.addColorStop(1, 'rgba(255, 168, 56, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 16 * zoom, 0, Math.PI * 2);
-    ctx.fill();
+    const glowR = 16 * zoom;
+    const glowCanvas = getLanternGlowCanvas();
+    if (glowCanvas) {
+      ctx.drawImage(glowCanvas, lx - glowR, ly - glowR, glowR * 2, glowR * 2);
+    } else {
+      ctx.fillStyle = 'rgba(255, 200, 90, 0.35)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.fillStyle = '#ffe58f';
     ctx.beginPath();
@@ -600,7 +646,8 @@ export function drawPortal(
   sy: number,
   portal: SpawnPortal,
   zoom: number,
-  time: number
+  time: number,
+  colorBlindGlyphs = false
 ): void {
   const rx = 38 * zoom;
   const ry = rx * GROUND_TILT;
@@ -622,14 +669,18 @@ export function drawPortal(
   // Element indicator pips
   for (let i = 0; i < portal.elements.length; i++) {
     const elMeta = getElementMeta(portal.elements[i]);
-    const px = sx + (i - (portal.elements.length - 1) / 2) * 18 * zoom;
-    ctx.fillStyle = elMeta.color;
-    ctx.beginPath();
-    ctx.arc(px, sy - 4 * zoom, 5.5 * zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#0e1117';
-    ctx.lineWidth = Math.max(1, 1.2 * zoom);
-    ctx.stroke();
+    const px = sx + (i - (portal.elements.length - 1) / 2) * (colorBlindGlyphs ? 22 : 18) * zoom;
+    if (colorBlindGlyphs) {
+      drawElementGlyphBadge(ctx, px, sy - 4 * zoom, Math.max(6, 7.5 * zoom), elMeta.color, elMeta.glyph, true);
+    } else {
+      ctx.fillStyle = elMeta.color;
+      ctx.beginPath();
+      ctx.arc(px, sy - 4 * zoom, 5.5 * zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0e1117';
+      ctx.lineWidth = Math.max(1, 1.2 * zoom);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -719,7 +770,8 @@ export function drawCompanion25D(
   sy: number,
   comp: CompanionInstance,
   zoom: number,
-  time: number
+  time: number,
+  colorBlindGlyphs = false
 ): void {
   const meta = getElementMeta(comp.element);
   const r = comp.radius * zoom;
@@ -820,6 +872,10 @@ export function drawCompanion25D(
     drawMicroHpBar(ctx, sx, starY - 2 * zoom, 30, comp.hp / comp.maxHp, meta.light, zoom);
   }
 
+  if (colorBlindGlyphs && !comp.fainted) {
+    drawElementGlyphBadge(ctx, sx + r * 0.9, sy - h * 0.9, Math.max(5.5, 6.5 * zoom), meta.color, meta.glyph, true);
+  }
+
   ctx.restore();
 }
 
@@ -828,7 +884,8 @@ export function drawEnemy25D(
   sx: number,
   sy: number,
   e: EnemyInstance,
-  zoom: number
+  zoom: number,
+  colorBlindGlyphs = false
 ): void {
   const meta = getElementMeta(e.element);
   const def = getEnemyDef(e.archetype);
@@ -927,6 +984,19 @@ export function drawEnemy25D(
       ctx.fill();
     }
   }
+
+  // Crisp element icon badge on enemies for instant matchup readability
+  const badgeR = Math.max(4.8, (e.isBoss ? 8.5 : colorBlindGlyphs ? 6.8 : 5.4) * zoom);
+  drawElementGlyphBadge(
+    ctx,
+    sx + r * 0.72,
+    sy - h * 0.85,
+    badgeR,
+    meta.color,
+    meta.glyph,
+    colorBlindGlyphs
+  );
+
   ctx.restore();
 }
 

@@ -29,6 +29,7 @@ import {
   type RecordRunResult
 } from '../engine/meta';
 import type { SaveSummary } from '../engine/save';
+import type { UserSettings } from '../engine/settings';
 import type {
   CampUpgradeId,
   DayEvent,
@@ -67,6 +68,8 @@ export interface DialogCallbacks {
   onUnlockPerk: (perkId: MetaPerkId) => void;
   onSelectTrainer: (trainerId: TrainerId) => void;
   onSelectHeat: (heat: number) => void;
+  onUpdateSettings: (patch: Partial<UserSettings>) => void;
+  onResetTips: () => void;
 }
 
 export class DialogsController {
@@ -79,6 +82,23 @@ export class DialogsController {
   private gameOverDialog = document.getElementById('dialog-gameover') as HTMLDialogElement;
   private victoryDialog = document.getElementById('dialog-victory') as HTMLDialogElement | null;
   private metaDialog = document.getElementById('dialog-meta') as HTMLDialogElement | null;
+  private settingsDialog = document.getElementById('dialog-settings') as HTMLDialogElement | null;
+
+  private btnOpenSettings = document.getElementById('btn-open-settings') as HTMLButtonElement | null;
+  private btnPauseSettings = document.getElementById('btn-pause-settings') as HTMLButtonElement | null;
+  private settingMasterVol = document.getElementById('setting-master-vol') as HTMLInputElement | null;
+  private settingMasterVal = document.getElementById('setting-master-val') as HTMLElement | null;
+  private settingSfxVol = document.getElementById('setting-sfx-vol') as HTMLInputElement | null;
+  private settingSfxVal = document.getElementById('setting-sfx-val') as HTMLElement | null;
+  private settingMusicVol = document.getElementById('setting-music-vol') as HTMLInputElement | null;
+  private settingMusicVal = document.getElementById('setting-music-val') as HTMLElement | null;
+  private settingMuted = document.getElementById('setting-muted') as HTMLInputElement | null;
+  private settingShake = document.getElementById('setting-shake') as HTMLInputElement | null;
+  private settingReducedMotion = document.getElementById('setting-reduced-motion') as HTMLInputElement | null;
+  private settingColorBlind = document.getElementById('setting-colorblind') as HTMLInputElement | null;
+  private settingTips = document.getElementById('setting-tips') as HTMLInputElement | null;
+  private btnResetTips = document.getElementById('btn-reset-tips') as HTMLButtonElement | null;
+  private lastSettings: UserSettings | null = null;
 
   private titleStarshards = document.getElementById('title-starshards') as HTMLElement | null;
   private titleBest = document.getElementById('title-best') as HTMLElement | null;
@@ -170,6 +190,61 @@ export class DialogsController {
       if (this.lastMetaProfile) {
         this.showMeta(this.lastMetaProfile);
       }
+    });
+
+    this.btnOpenSettings?.addEventListener('click', () => {
+      if (this.lastSettings) this.showSettings(this.lastSettings);
+    });
+
+    this.btnPauseSettings?.addEventListener('click', () => {
+      if (this.lastSettings) this.showSettings(this.lastSettings);
+    });
+
+    this.settingMasterVol?.addEventListener('input', () => {
+      const v = Number(this.settingMasterVol?.value ?? 0.7);
+      if (this.settingMasterVal) this.settingMasterVal.textContent = `${Math.round(v * 100)}%`;
+      this.callbacks.onUpdateSettings({ masterVolume: v });
+    });
+
+    this.settingSfxVol?.addEventListener('input', () => {
+      const v = Number(this.settingSfxVol?.value ?? 0.8);
+      if (this.settingSfxVal) this.settingSfxVal.textContent = `${Math.round(v * 100)}%`;
+      this.callbacks.onUpdateSettings({ sfxVolume: v });
+    });
+
+    this.settingMusicVol?.addEventListener('input', () => {
+      const v = Number(this.settingMusicVol?.value ?? 0.45);
+      if (this.settingMusicVal) this.settingMusicVal.textContent = `${Math.round(v * 100)}%`;
+      this.callbacks.onUpdateSettings({ musicVolume: v });
+    });
+
+    this.settingMuted?.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ muted: Boolean(this.settingMuted?.checked) });
+    });
+
+    this.settingShake?.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ screenShake: Boolean(this.settingShake?.checked) });
+    });
+
+    this.settingReducedMotion?.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        reducedMotion: Boolean(this.settingReducedMotion?.checked)
+      });
+    });
+
+    this.settingColorBlind?.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        colorBlindGlyphs: Boolean(this.settingColorBlind?.checked)
+      });
+    });
+
+    this.settingTips?.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ showTips: Boolean(this.settingTips?.checked) });
+    });
+
+    this.btnResetTips?.addEventListener('click', () => {
+      this.callbacks.onResetTips();
+      if (this.settingTips) this.settingTips.checked = true;
     });
 
     const btnVictoryEndless = document.getElementById('btn-victory-endless') as HTMLButtonElement | null;
@@ -291,8 +366,35 @@ export class DialogsController {
       this.pauseDialog.open ||
       Boolean(this.victoryDialog?.open) ||
       Boolean(this.metaDialog?.open) ||
+      Boolean(this.settingsDialog?.open) ||
       this.gameOverDialog.open
     );
+  }
+
+  get isSettingsOpen(): boolean {
+    return Boolean(this.settingsDialog?.open);
+  }
+
+  syncSettings(settings: UserSettings): void {
+    this.lastSettings = settings;
+    if (this.settingMasterVol) this.settingMasterVol.value = String(settings.masterVolume);
+    if (this.settingMasterVal) this.settingMasterVal.textContent = `${Math.round(settings.masterVolume * 100)}%`;
+    if (this.settingSfxVol) this.settingSfxVol.value = String(settings.sfxVolume);
+    if (this.settingSfxVal) this.settingSfxVal.textContent = `${Math.round(settings.sfxVolume * 100)}%`;
+    if (this.settingMusicVol) this.settingMusicVol.value = String(settings.musicVolume);
+    if (this.settingMusicVal) this.settingMusicVal.textContent = `${Math.round(settings.musicVolume * 100)}%`;
+    if (this.settingMuted) this.settingMuted.checked = settings.muted;
+    if (this.settingShake) this.settingShake.checked = settings.screenShake;
+    if (this.settingReducedMotion) this.settingReducedMotion.checked = settings.reducedMotion;
+    if (this.settingColorBlind) this.settingColorBlind.checked = settings.colorBlindGlyphs;
+    if (this.settingTips) this.settingTips.checked = settings.showTips;
+  }
+
+  showSettings(settings: UserSettings): void {
+    this.syncSettings(settings);
+    if (this.settingsDialog && !this.settingsDialog.open) {
+      this.settingsDialog.showModal();
+    }
   }
 
   get isEventOpen(): boolean {
@@ -839,6 +941,7 @@ export class DialogsController {
     if (this.pauseDialog.open) this.pauseDialog.close();
     if (this.victoryDialog?.open) this.victoryDialog.close();
     if (this.metaDialog?.open) this.metaDialog.close();
+    if (this.settingsDialog?.open) this.settingsDialog.close();
     if (this.gameOverDialog.open) this.gameOverDialog.close();
   }
 }

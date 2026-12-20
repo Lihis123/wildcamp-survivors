@@ -4,6 +4,13 @@ import { computeCompanionStats, getSpeciesById } from '../companions';
 import { getEffectivenessLabel, getElementMeta, getElementMultiplier } from '../elements';
 import { emitGameEvent } from '../events';
 import { collectActiveModifiers, computeStat, getStatValue } from '../modifiers';
+import {
+  acquireEffect,
+  acquireFloatingText,
+  acquireParticle,
+  releaseFloatingText,
+  releaseParticle
+} from '../pool';
 import type { SpatialHash } from '../spatialHash';
 import { applyStatus } from '../statuses';
 import type {
@@ -16,11 +23,44 @@ import type {
 } from '../types';
 
 export const MAX_FLOATING_TEXTS = 70;
+export const MAX_PARTICLES = 180;
+export const MAX_HITSTOP = 0.09;
 
 export interface FloatingTextOptions {
   priority?: 'low' | 'normal' | 'high';
   sourceKey?: string;
   amount?: number;
+}
+
+export function addHitstop(state: GameState, duration: number): void {
+  if (duration <= 0) return;
+  state.hitstopTimer = Math.min(MAX_HITSTOP, Math.max(state.hitstopTimer, duration));
+}
+
+export function spawnBurstParticles(
+  state: GameState,
+  x: number,
+  y: number,
+  z: number,
+  color: string,
+  count: number,
+  speedScale = 1
+): void {
+  if (count <= 0) return;
+  for (let i = 0; i < count; i++) {
+    if (state.particles.length >= MAX_PARTICLES) {
+      const oldest = state.particles.shift();
+      if (oldest) releaseParticle(oldest);
+    }
+    const angle = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+    const spd = (55 + Math.random() * 115) * speedScale;
+    const vz = (75 + Math.random() * 120) * speedScale;
+    const size = 2.4 + Math.random() * 3.2;
+    const life = 0.28 + Math.random() * 0.28;
+    state.particles.push(
+      acquireParticle(x, y, z, Math.cos(angle) * spd, Math.sin(angle) * spd, vz, size, color, life)
+    );
+  }
 }
 
 export function addFloatingText(
@@ -53,33 +93,36 @@ export function addFloatingText(
   if (state.floatingTexts.length >= MAX_FLOATING_TEXTS) {
     const lowIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'low');
     if (lowIdx !== -1) {
-      state.floatingTexts.splice(lowIdx, 1);
+      releaseFloatingText(state.floatingTexts.splice(lowIdx, 1)[0]);
     } else {
       const normIdx = state.floatingTexts.findIndex((ft) => (ft.priority ?? 'normal') === 'normal');
       if (normIdx !== -1) {
-        state.floatingTexts.splice(normIdx, 1);
+        releaseFloatingText(state.floatingTexts.splice(normIdx, 1)[0]);
       } else if (priority !== 'high') {
         return;
       } else {
-        state.floatingTexts.shift();
+        const shifted = state.floatingTexts.shift();
+        if (shifted) releaseFloatingText(shifted);
       }
     }
   }
 
-  state.floatingTexts.push({
-    id: `ft-${state.nextEntityId++}`,
-    text,
-    x,
-    y,
-    z,
-    color,
-    scale,
-    life,
-    maxLife: life,
-    priority,
-    sourceKey: opts?.sourceKey,
-    accumulatedAmount: opts?.amount
-  });
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text,
+      x,
+      y,
+      z,
+      color,
+      scale,
+      life,
+      maxLife: life,
+      priority,
+      sourceKey: opts?.sourceKey,
+      accumulatedAmount: opts?.amount
+    })
+  );
 }
 
 export function addShake(state: GameState, intensity: number, duration: number): void {
@@ -197,6 +240,8 @@ export function applyDamageToPlayer(
   state.player.invulnTimer = 0.55;
   state.player.hitFlash = 0.22;
   addShake(state, 6, 0.18);
+  addHitstop(state, 0.04);
+  spawnBurstParticles(state, state.player.x, state.player.y, 18, '#ff7b7b', 8, 0.9);
   addFloatingText(
     state,
     `-${applied}`,
@@ -371,17 +416,19 @@ export function executeCompanionAttack(
 
     if (healTarget) {
       healTarget.apply();
-      state.effects.push({
-        id: `fx-${state.nextEntityId++}`,
-        kind: 'ring',
-        x: healTarget.x,
-        y: healTarget.y,
-        z: 4,
-        color: '#7df0a4',
-        radius: 26,
-        life: 0.25,
-        maxLife: 0.25
-      });
+      state.effects.push(
+        acquireEffect({
+          id: `fx-${state.nextEntityId++}`,
+          kind: 'ring',
+          x: healTarget.x,
+          y: healTarget.y,
+          z: 4,
+          color: '#7df0a4',
+          radius: 26,
+          life: 0.25,
+          maxLife: 0.25
+        })
+      );
     }
   }
 }
@@ -397,6 +444,8 @@ export function triggerSynergyBurst(
 
   state.burstCharge = 0;
   addShake(state, 10, 0.4);
+  addHitstop(state, 0.055);
+  spawnBurstParticles(state, state.player.x, state.player.y, 24, '#ffe066', 18, 1.4);
   addFloatingText(
     state,
     'SYNERGY BURST!',

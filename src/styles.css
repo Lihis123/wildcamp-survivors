@@ -1286,3 +1286,100 @@ dialog::backdrop {
 .history-row.is-victory {
   border-color: rgba(255, 214, 102, 0.55);
 }
+
+/* Batch 5: Onboarding tips, Settings modal & Reduced motion */
+.tip-banner {
+  align-self: center;
+  margin-block-start: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  max-inline-size: min(36rem, 90dvw);
+  padding: 0.5rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(16, 24, 38, 0.92);
+  border: 1.5px solid rgba(255, 214, 102, 0.65);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  backdrop-filter: blur(6px);
+}
+
+.tip-banner[hidden] {
+  display: none;
+}
+
+.tip-text {
+  flex: 1 1 14rem;
+  font-size: 0.8rem;
+  color: #f4f7fc;
+}
+
+.tip-dismiss {
+  padding: 0.25rem 0.68rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 214, 102, 0.6);
+  background: rgba(255, 214, 102, 0.16);
+  color: #ffe885;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tip-dismiss:hover {
+  background: rgba(255, 214, 102, 0.28);
+}
+
+.modal-settings {
+  inline-size: min(94dvw, 34rem);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr 3rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.setting-row input[type='range'] {
+  inline-size: 100%;
+  accent-color: var(--accent);
+}
+
+.setting-val {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.setting-check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.86rem;
+  color: #dbe4f2;
+  cursor: pointer;
+}
+
+.setting-check input[type='checkbox'] {
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+  accent-color: var(--accent);
+}
+
+body.reduced-motion *,
+body.reduced-motion *::before,
+body.reduced-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}

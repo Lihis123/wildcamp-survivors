@@ -4,6 +4,7 @@ import { generateNightWave } from '../enemies';
 import { emitGameEvent } from '../events';
 import { generateDynamicMap } from '../mapGen';
 import { computeRunScore } from '../meta';
+import { releaseProjectile } from '../pool';
 import { hashSeed, mulberry32 } from '../rng';
 import type { GameState } from '../types';
 import { addFloatingText } from './combat';
@@ -49,6 +50,9 @@ export function enterDawn(state: GameState): void {
   state.phase = 'DAWN';
   state.phaseTimer = DAWN_DURATION;
   state.phaseDuration = DAWN_DURATION;
+  for (let i = 0; i < state.projectiles.length; i++) {
+    releaseProjectile(state.projectiles[i]);
+  }
   state.projectiles = [];
   state.zones = [];
   state.rallyPoint = null;

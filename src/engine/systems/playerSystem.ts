@@ -2,7 +2,7 @@ import { emitGameEvent } from '../events';
 import { computeStat } from '../modifiers';
 import type { EnemyInstance } from '../types';
 import { resolveCircleCollisions } from './collision';
-import { addFloatingText, triggerSynergyBurst } from './combat';
+import { addFloatingText, spawnBurstParticles, triggerSynergyBurst } from './combat';
 import { enterDusk } from './phaseSystem';
 import type { SimulationSystem } from './types';
 
@@ -40,6 +40,7 @@ export const playerSystem: SimulationSystem = {
       p.dashCooldown = p.dashMaxCooldown;
       p.invulnTimer = Math.max(p.invulnTimer, DASH_INVULN_DURATION);
       p.facing = Math.atan2(dirY, dirX);
+      spawnBurstParticles(state, p.x, p.y, 12, '#8fd2ff', 6, 0.75);
       state.effects.push({
         id: `fx-${state.nextEntityId++}`,
         kind: 'ring',

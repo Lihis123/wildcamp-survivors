@@ -1,3 +1,4 @@
+import { SoundEngine } from './audio/soundEngine';
 import { assertValidRegistry } from './content/index';
 import {
   loadMetaProfile,
@@ -13,6 +14,13 @@ import {
   loadRunFromStorage,
   saveRunToStorage
 } from './engine/save';
+import {
+  dismissTip,
+  loadSettings,
+  resetDismissedTips,
+  saveSettings,
+  type UserSettings
+} from './engine/settings';
 import {
   FIXED_DT,
   banishDraftSpecies,
@@ -34,20 +42,42 @@ import { Renderer } from './render/renderer';
 import './styles.css';
 import { DialogsController } from './ui/dialogs';
 import { HudController } from './ui/hud';
+import { selectNextTip } from './ui/tips';
 
 assertValidRegistry();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);
 const metaProfile = loadMetaProfile();
+const settings: UserSettings = loadSettings();
+const soundEngine = new SoundEngine();
+soundEngine.applySettings(settings);
+
+function applyReducedMotionClass(): void {
+  document.body.classList.toggle('reduced-motion', settings.reducedMotion);
+}
+applyReducedMotionClass();
+
 let state = createNewGame(undefined, {
   trainerId: metaProfile.selectedTrainerId,
   heatLevel: metaProfile.selectedHeatLevel,
   unlockedPerks: metaProfile.unlockedPerks
 });
+let detachAudio = soundEngine.attachToState(state);
 let paused = false;
 let lastObservedPhase: GamePhase = state.phase;
 let runRecordedToMeta = false;
+
+function reattachAudio(): void {
+  detachAudio();
+  detachAudio = soundEngine.attachToState(state);
+}
+
+const unlockAudioOnce = () => {
+  soundEngine.unlock();
+};
+document.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+document.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 function startFreshRun(seed?: number, isDailyRun = false): void {
   clearSavedRun();
@@ -57,6 +87,7 @@ function startFreshRun(seed?: number, isDailyRun = false): void {
     isDailyRun,
     unlockedPerks: metaProfile.unlockedPerks
   });
+  reattachAudio();
   runRecordedToMeta = false;
   paused = false;
   input.reset();
@@ -79,6 +110,7 @@ const dialogs = new DialogsController({
       return;
     }
     state = loaded;
+    reattachAudio();
     runRecordedToMeta = false;
     paused = false;
     input.reset();
@@ -86,12 +118,14 @@ const dialogs = new DialogsController({
     syncPhaseDialogs();
   },
   onPickCard: (cardId) => {
+    soundEngine.playUiClick();
     paused = false;
     input.reset();
     pickDraftCard(state, cardId);
     syncPhaseDialogs();
   },
   onPickRelic: (relicId) => {
+    soundEngine.playUpgrade();
     paused = false;
     input.reset();
     pickDraftRelic(state, relicId);
@@ -121,12 +155,14 @@ const dialogs = new DialogsController({
   },
   onBuyCampUpgrade: (id) => {
     if (buyCampUpgrade(state, id)) {
+      soundEngine.playUpgrade();
       dialogs.refreshCamp(state);
       hud.update(state);
     }
   },
   onRepairCamp: () => {
     if (repairCamp(state)) {
+      soundEngine.playUpgrade();
       dialogs.refreshCamp(state);
       hud.update(state);
     }
@@ -149,6 +185,7 @@ const dialogs = new DialogsController({
       heatLevel: metaProfile.selectedHeatLevel,
       unlockedPerks: metaProfile.unlockedPerks
     });
+    reattachAudio();
     lastObservedPhase = 'TITLE';
     runRecordedToMeta = false;
     dialogs.showTitle(getSavedRunSummary(), metaProfile);
@@ -190,6 +227,16 @@ const dialogs = new DialogsController({
   onSelectHeat: (heat) => {
     metaProfile.selectedHeatLevel = heat;
     saveMetaProfile(metaProfile);
+  },
+  onUpdateSettings: (patch) => {
+    Object.assign(settings, patch);
+    saveSettings(settings);
+    soundEngine.applySettings(settings);
+    applyReducedMotionClass();
+  },
+  onResetTips: () => {
+    resetDismissedTips(settings);
+    saveSettings(settings);
   }
 });
 
@@ -251,7 +298,11 @@ const hud = new HudController({
   },
   onDash: () => input.triggerDash(),
   onRecall: () => input.triggerRecall(),
-  onBurst: () => input.triggerBurst()
+  onBurst: () => input.triggerBurst(),
+  onDismissTip: (tipId) => {
+    dismissTip(settings, tipId);
+    saveSettings(settings);
+  }
 });
 
 function syncPhaseDialogs(): void {
@@ -271,10 +322,12 @@ function syncPhaseDialogs(): void {
   } else if (state.phase === 'VICTORY') {
     paused = false;
     clearSavedRun();
+    soundEngine.playVictory();
     dialogs.showVictory(state);
   } else if (state.phase === 'GAME_OVER') {
     paused = false;
     clearSavedRun();
+    soundEngine.playGameOver();
     const reward = !runRecordedToMeta ? recordRunToMeta(metaProfile, state) : null;
     if (reward) {
       runRecordedToMeta = true;
@@ -298,6 +351,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Show initial title modal (with Continue button if a valid save exists)
+dialogs.syncSettings(settings);
 dialogs.showTitle(getSavedRunSummary(), metaProfile);
 
 let lastTime = performance.now();
@@ -308,19 +362,35 @@ function frame(now: number): void {
   lastTime = now;
   const clampedDt = Math.min(0.05, Math.max(0, rawDt));
 
-  if (!paused && !dialogs.isPauseOpen && !dialogs.isCampOpen && !dialogs.isEventOpen) {
-    accumulator += clampedDt;
-    while (accumulator >= FIXED_DT) {
-      const inp = input.consumeInput();
-      stepSimulation(state, inp, FIXED_DT);
-      accumulator -= FIXED_DT;
-      syncPhaseDialogs();
-      if (state.activeDayEventId && !dialogs.isEventOpen) {
-        const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId);
-        if (ev) {
-          input.reset();
-          dialogs.showDayEvent(state, ev);
-          break;
+  const simPaused =
+    paused ||
+    dialogs.isPauseOpen ||
+    dialogs.isCampOpen ||
+    dialogs.isEventOpen ||
+    dialogs.isSettingsOpen;
+
+  soundEngine.setMusicPhase(state.phase, simPaused);
+
+  if (!simPaused) {
+    if (state.hitstopTimer > 0 && !settings.reducedMotion) {
+      state.hitstopTimer = Math.max(0, state.hitstopTimer - clampedDt);
+    } else {
+      if (settings.reducedMotion && state.hitstopTimer > 0) {
+        state.hitstopTimer = 0;
+      }
+      accumulator += clampedDt;
+      while (accumulator >= FIXED_DT) {
+        const inp = input.consumeInput();
+        stepSimulation(state, inp, FIXED_DT);
+        accumulator -= FIXED_DT;
+        syncPhaseDialogs();
+        if (state.activeDayEventId && !dialogs.isEventOpen) {
+          const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId);
+          if (ev) {
+            input.reset();
+            dialogs.showDayEvent(state, ev);
+            break;
+          }
         }
       }
     }
@@ -329,8 +399,17 @@ function frame(now: number): void {
     state.time += clampedDt * 0.15;
   }
 
-  renderer.render(state, clampedDt, input.getJoystickVisual());
+  renderer.render(state, clampedDt, input.getJoystickVisual(), {
+    screenShake: settings.screenShake,
+    reducedMotion: settings.reducedMotion,
+    colorBlindGlyphs: settings.colorBlindGlyphs
+  });
   hud.update(state);
+  hud.setTip(
+    !simPaused && (state.phase === 'DAY' || state.phase === 'NIGHT')
+      ? selectNextTip(state, settings)
+      : null
+  );
   requestAnimationFrame(frame);
 }
 

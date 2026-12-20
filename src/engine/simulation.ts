@@ -25,7 +25,10 @@ import {
 } from './systems/index';
 import {
   MAX_FLOATING_TEXTS,
+  MAX_PARTICLES,
   addFloatingText,
+  addHitstop,
+  spawnBurstParticles,
   triggerSynergyBurst,
   type FloatingTextOptions
 } from './systems/combat';
@@ -72,8 +75,10 @@ export {
   FINAL_ACT_NIGHT,
   MAX_BANISHES_PER_RUN,
   MAX_FLOATING_TEXTS,
+  MAX_PARTICLES,
   PICKUP_COLLECT_PADDING,
   addFloatingText,
+  addHitstop,
   banishDraftSpecies,
   continueIntoEndless,
   getDraftRerollCost,
@@ -81,6 +86,7 @@ export {
   rerollMorningDraft,
   resolveDayEventOption,
   skipMorningDraft,
+  spawnBurstParticles,
   triggerSynergyBurst
 };
 export type { FloatingTextOptions, SimulationSystem };
@@ -177,6 +183,8 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
     zones: [],
     effects: [],
     floatingTexts: [],
+    particles: [],
+    hitstopTimer: 0,
     map,
     wave: {
       waveNumber: 1,

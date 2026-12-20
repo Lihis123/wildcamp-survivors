@@ -84,6 +84,11 @@
 
         <div id="hud-buffs" class="buff-row" aria-live="polite"></div>
 
+        <aside id="hud-tip" class="tip-banner" role="status" aria-live="polite" hidden>
+          <span id="hud-tip-text" class="tip-text"></span>
+          <button id="btn-dismiss-tip" type="button" class="tip-dismiss" aria-label="Dismiss tip">Got it</button>
+        </aside>
+
         <div class="hud-bottom">
           <div id="hud-party" class="party-strip" aria-label="Companion squad"></div>
 
@@ -151,6 +156,7 @@
             <button id="btn-new-run" type="button" class="btn-primary" autofocus>Start New Run</button>
             <button id="btn-continue-run" type="button" class="btn-secondary" hidden>Continue Run</button>
             <button id="btn-open-meta" type="button" class="btn-secondary">Meta &amp; History</button>
+            <button id="btn-open-settings" type="button" class="btn-secondary">Settings</button>
           </div>
         </div>
       </dialog>
@@ -234,6 +240,7 @@
           </section>
           <form method="dialog" class="modal-actions">
             <button value="resume" class="btn-primary" autofocus>Resume</button>
+            <button id="btn-pause-settings" type="button" class="btn-secondary">Settings</button>
             <button value="restart" class="btn-secondary">Restart Run</button>
           </form>
         </div>
@@ -310,6 +317,61 @@
           <form method="dialog" class="modal-actions">
             <button value="close" class="btn-primary" autofocus>Back to Title</button>
           </form>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-settings" class="modal modal-settings" aria-labelledby="settings-heading">
+        <div class="modal-inner">
+          <div>
+            <p class="eyebrow">Audio &amp; Accessibility</p>
+            <h1 id="settings-heading">Settings</h1>
+          </div>
+
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>Master Volume</span>
+              <input id="setting-master-vol" type="range" min="0" max="1" step="0.05" value="0.7" />
+              <span id="setting-master-val" class="setting-val">70%</span>
+            </label>
+            <label class="setting-row">
+              <span>SFX Volume</span>
+              <input id="setting-sfx-vol" type="range" min="0" max="1" step="0.05" value="0.8" />
+              <span id="setting-sfx-val" class="setting-val">80%</span>
+            </label>
+            <label class="setting-row">
+              <span>Music Volume</span>
+              <input id="setting-music-vol" type="range" min="0" max="1" step="0.05" value="0.45" />
+              <span id="setting-music-val" class="setting-val">45%</span>
+            </label>
+
+            <label class="setting-check">
+              <input id="setting-muted" type="checkbox" />
+              <span>Mute all audio</span>
+            </label>
+            <label class="setting-check">
+              <input id="setting-shake" type="checkbox" checked />
+              <span>Screen shake</span>
+            </label>
+            <label class="setting-check">
+              <input id="setting-reduced-motion" type="checkbox" />
+              <span>Reduced motion (disables shake &amp; hitstop, trims particles)</span>
+            </label>
+            <label class="setting-check">
+              <input id="setting-colorblind" type="checkbox" />
+              <span>Colour-blind element glyphs (high-contrast badges on enemies, allies &amp; portals)</span>
+            </label>
+            <label class="setting-check">
+              <input id="setting-tips" type="checkbox" checked />
+              <span>Show first-run onboarding tips</span>
+            </label>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-reset-tips" type="button" class="btn-secondary">Reset Tips</button>
+            <form method="dialog">
+              <button value="close" class="btn-primary" autofocus>Done</button>
+            </form>
+          </div>
         </div>
       </dialog>
     </div>
