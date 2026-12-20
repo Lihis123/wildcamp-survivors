@@ -34,11 +34,13 @@ export function createEnemyInstance(
   day: number,
   x: number,
   y: number,
-  affixes: AffixId[] = []
+  affixes: AffixId[] = [],
+  heatLevel = 0
 ): EnemyInstance {
   const def = getEnemyDef(archetype);
-  const hpScale = 1 + (day - 1) * 0.24;
-  const dmgScale = 1 + (day - 1) * 0.14;
+  const safeHeat = Math.max(0, heatLevel);
+  const hpScale = (1 + (day - 1) * 0.24) * (1 + safeHeat * 0.18);
+  const dmgScale = (1 + (day - 1) * 0.14) * (1 + safeHeat * 0.12);
   const spdScale = 1 + Math.min(0.32, (day - 1) * 0.03);
   const elLabel = getElementMeta(element).name;
   const isBoss = Boolean(def.isBoss);
@@ -118,15 +120,17 @@ export function generateNightWave(
   day: number,
   map: MapData,
   rng: () => number,
-  existingBuffs: WaveState['activeBuffs'] = []
+  existingBuffs: WaveState['activeBuffs'] = [],
+  heatLevel = 0
 ): WaveState {
+  const safeHeat = Math.max(0, heatLevel);
   const portalCount = Math.max(1, map.portals.length);
   const regularPool = getAllEnemies().filter(
     (d) => !d.isBoss && d.minNight <= day && d.weight > 0
   );
   const affixPool = day >= 2 ? getAllAffixes().filter((a) => a.minNight <= day && a.weight > 0) : [];
-  const eliteChance = day >= 2 ? Math.min(0.45, (day - 1) * 0.08) : 0;
-  const maxAffixes = day >= 6 ? 2 : 1;
+  const eliteChance = day >= 2 ? Math.min(0.75, (day - 1) * 0.08 + safeHeat * 0.08) : 0;
+  const maxAffixes = safeHeat >= 3 ? 3 : day >= 6 ? 2 : 1;
 
   const cheapestCost = regularPool.reduce((min, d) => Math.min(min, d.cost), Infinity);
   const maxRegularSpawns = 160;
@@ -150,7 +154,9 @@ export function generateNightWave(
       if (affixPool.length > 0 && rng() < eliteChance) {
         const picked: AffixId[] = [];
         const available = affixPool.slice();
-        const count = maxAffixes === 2 && rng() < 0.4 ? 2 : 1;
+        let count = 1;
+        if (maxAffixes >= 2 && rng() < 0.4) count = 2;
+        if (maxAffixes >= 3 && count === 2 && rng() < 0.35) count = 3;
         for (let k = 0; k < count && available.length > 0; k++) {
           const af = pickWeightedAffix(rng, available);
           picked.push(af.id);
@@ -168,13 +174,15 @@ export function generateNightWave(
     }
   }
 
-  // Rotating Boss Director: pick 1 eligible boss matching cadence (Night 3/6/9/12...)
-  const eligibleBosses = getAllBosses().filter(
-    (b) => b.minNight <= day && day % b.bossCadence === 0
-  );
-  if (eligibleBosses.length > 0) {
-    const bossIdx = (Math.max(1, Math.floor(day / 3)) - 1) % eligibleBosses.length;
-    const boss = eligibleBosses[bossIdx];
+  // Final Boss on Night 10, 20, ...; otherwise rotating non-final Boss Director (Night 3/6/9/12...)
+  const allBosses = getAllBosses();
+  const finalBosses =
+    day >= 10 && day % 10 === 0
+      ? allBosses.filter((b) => b.isFinalBoss && b.minNight <= day)
+      : [];
+
+  if (finalBosses.length > 0) {
+    const boss = finalBosses[(Math.floor(day / 10) - 1) % finalBosses.length];
     const bossPortalIndex = randInt(rng, 0, portalCount - 1);
     const bossPortal = map.portals[bossPortalIndex];
     const bossElement =
@@ -185,6 +193,24 @@ export function generateNightWave(
       element: bossElement,
       portalIndex: bossPortalIndex
     });
+  } else {
+    const eligibleBosses = allBosses.filter(
+      (b) => !b.isFinalBoss && b.minNight <= day && day % b.bossCadence === 0
+    );
+    if (eligibleBosses.length > 0) {
+      const bossIdx = (Math.max(1, Math.floor(day / 3)) - 1) % eligibleBosses.length;
+      const boss = eligibleBosses[bossIdx];
+      const bossPortalIndex = randInt(rng, 0, portalCount - 1);
+      const bossPortal = map.portals[bossPortalIndex];
+      const bossElement =
+        bossPortal.elements.length > 0 ? pick(rng, bossPortal.elements) : 'earth';
+      queue.push({
+        delay: 1.8,
+        archetype: boss.id,
+        element: bossElement,
+        portalIndex: bossPortalIndex
+      });
+    }
   }
 
   return {

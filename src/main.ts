@@ -1,5 +1,13 @@
 import { assertValidRegistry } from './content/index';
 import {
+  loadMetaProfile,
+  parseSeedInput,
+  recordRunToMeta,
+  saveMetaProfile,
+  unlockMetaPerk,
+  unlockTrainer
+} from './engine/meta';
+import {
   clearSavedRun,
   getSavedRunSummary,
   loadRunFromStorage,
@@ -9,6 +17,7 @@ import {
   FIXED_DT,
   banishDraftSpecies,
   buyCampUpgrade,
+  continueIntoEndless,
   createNewGame,
   pickDraftCard,
   pickDraftRelic,
@@ -30,25 +39,47 @@ assertValidRegistry();
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);
-let state = createNewGame();
+const metaProfile = loadMetaProfile();
+let state = createNewGame(undefined, {
+  trainerId: metaProfile.selectedTrainerId,
+  heatLevel: metaProfile.selectedHeatLevel,
+  unlockedPerks: metaProfile.unlockedPerks
+});
 let paused = false;
 let lastObservedPhase: GamePhase = state.phase;
+let runRecordedToMeta = false;
+
+function startFreshRun(seed?: number, isDailyRun = false): void {
+  clearSavedRun();
+  state = createNewGame(seed, {
+    trainerId: metaProfile.selectedTrainerId,
+    heatLevel: metaProfile.selectedHeatLevel,
+    isDailyRun,
+    unlockedPerks: metaProfile.unlockedPerks
+  });
+  runRecordedToMeta = false;
+  paused = false;
+  input.reset();
+  startRun(state);
+  syncPhaseDialogs();
+}
 
 const dialogs = new DialogsController({
-  onStartNewRun: () => {
-    clearSavedRun();
-    paused = false;
-    input.reset();
-    startRun(state);
-    syncPhaseDialogs();
+  onStartNewRun: (params) => {
+    metaProfile.selectedTrainerId = params.trainerId;
+    metaProfile.selectedHeatLevel = params.heatLevel;
+    saveMetaProfile(metaProfile);
+    const parsedSeed = parseSeedInput(params.seedRaw);
+    startFreshRun(parsedSeed, params.isDailyRun);
   },
   onContinueRun: () => {
     const loaded = loadRunFromStorage();
     if (!loaded) {
-      dialogs.showTitle(null);
+      dialogs.showTitle(null, metaProfile);
       return;
     }
     state = loaded;
+    runRecordedToMeta = false;
     paused = false;
     input.reset();
     lastObservedPhase = 'TITLE';
@@ -108,12 +139,57 @@ const dialogs = new DialogsController({
     input.reset();
   },
   onRestart: () => {
-    clearSavedRun();
-    state = createNewGame();
+    startFreshRun();
+  },
+  onReturnToTitle: () => {
     paused = false;
     input.reset();
-    startRun(state);
-    syncPhaseDialogs();
+    state = createNewGame(undefined, {
+      trainerId: metaProfile.selectedTrainerId,
+      heatLevel: metaProfile.selectedHeatLevel,
+      unlockedPerks: metaProfile.unlockedPerks
+    });
+    lastObservedPhase = 'TITLE';
+    runRecordedToMeta = false;
+    dialogs.showTitle(getSavedRunSummary(), metaProfile);
+  },
+  onContinueEndless: () => {
+    if (continueIntoEndless(state)) {
+      paused = false;
+      input.reset();
+      syncPhaseDialogs();
+    }
+  },
+  onFinishVictory: () => {
+    clearSavedRun();
+    const reward = !runRecordedToMeta ? recordRunToMeta(metaProfile, state) : null;
+    if (reward) {
+      runRecordedToMeta = true;
+      saveMetaProfile(metaProfile);
+    }
+    state.phase = 'GAME_OVER';
+    lastObservedPhase = 'GAME_OVER';
+    dialogs.showGameOver(state, reward);
+  },
+  onUnlockTrainer: (trainerId) => {
+    if (unlockTrainer(metaProfile, trainerId)) {
+      saveMetaProfile(metaProfile);
+      dialogs.refreshMeta(metaProfile);
+    }
+  },
+  onUnlockPerk: (perkId) => {
+    if (unlockMetaPerk(metaProfile, perkId)) {
+      saveMetaProfile(metaProfile);
+      dialogs.refreshMeta(metaProfile);
+    }
+  },
+  onSelectTrainer: (trainerId) => {
+    metaProfile.selectedTrainerId = trainerId;
+    saveMetaProfile(metaProfile);
+  },
+  onSelectHeat: (heat) => {
+    metaProfile.selectedHeatLevel = heat;
+    saveMetaProfile(metaProfile);
   }
 });
 
@@ -127,6 +203,7 @@ const input = new InputManager(canvas, renderer.camera, renderer.viewport, {
     if (
       state.phase === 'TITLE' ||
       state.phase === 'MORNING_DRAFT' ||
+      state.phase === 'VICTORY' ||
       state.phase === 'GAME_OVER'
     ) {
       return;
@@ -191,10 +268,19 @@ function syncPhaseDialogs(): void {
       saveRunToStorage(state);
     }
     dialogs.showDraft(state);
+  } else if (state.phase === 'VICTORY') {
+    paused = false;
+    clearSavedRun();
+    dialogs.showVictory(state);
   } else if (state.phase === 'GAME_OVER') {
     paused = false;
     clearSavedRun();
-    dialogs.showGameOver(state);
+    const reward = !runRecordedToMeta ? recordRunToMeta(metaProfile, state) : null;
+    if (reward) {
+      runRecordedToMeta = true;
+      saveMetaProfile(metaProfile);
+    }
+    dialogs.showGameOver(state, reward);
   }
 }
 
@@ -212,7 +298,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Show initial title modal (with Continue button if a valid save exists)
-dialogs.showTitle(getSavedRunSummary());
+dialogs.showTitle(getSavedRunSummary(), metaProfile);
 
 let lastTime = performance.now();
 let accumulator = 0;

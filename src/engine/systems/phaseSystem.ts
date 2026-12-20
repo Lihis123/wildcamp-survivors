@@ -3,6 +3,7 @@ import { generateDraftRelics, generateMorningDraft } from '../cards';
 import { generateNightWave } from '../enemies';
 import { emitGameEvent } from '../events';
 import { generateDynamicMap } from '../mapGen';
+import { computeRunScore } from '../meta';
 import { hashSeed, mulberry32 } from '../rng';
 import type { GameState } from '../types';
 import { addFloatingText } from './combat';
@@ -11,6 +12,7 @@ import type { SimulationSystem } from './types';
 export const DAY_DURATION = 35;
 export const DUSK_DURATION = 2.5;
 export const DAWN_DURATION = 2.0;
+export const FINAL_ACT_NIGHT = 10;
 
 export function enterDusk(state: GameState): void {
   state.phase = 'DUSK';
@@ -22,7 +24,13 @@ export function enterDusk(state: GameState): void {
     p.active = true;
   }
   const waveRng = mulberry32(hashSeed(state.runSeed, state.day * 4099 + 91));
-  state.wave = generateNightWave(state.day, state.map, waveRng, state.wave.activeBuffs);
+  state.wave = generateNightWave(
+    state.day,
+    state.map,
+    waveRng,
+    state.wave.activeBuffs,
+    state.heatLevel
+  );
 }
 
 export function enterNight(state: GameState): void {
@@ -61,6 +69,41 @@ export function enterDawn(state: GameState): void {
       emitGameEvent(state, 'onRevive', { companion: c, method: 'dawn' });
     }
   }
+  if (state.day === FINAL_ACT_NIGHT && !state.endlessMode) {
+    state.victoryReached = true;
+    state.stats.score = computeRunScore(state);
+    state.phase = 'VICTORY';
+    state.phaseTimer = 0;
+    state.phaseDuration = 0;
+    addFloatingText(
+      state,
+      'ACT 1 CLEARED! VICTORY!',
+      state.player.x,
+      state.player.y,
+      78,
+      '#ffe066',
+      1.4,
+      2.2,
+      { priority: 'high' }
+    );
+    return;
+  }
+
+  if (state.endlessMode && state.day > FINAL_ACT_NIGHT && (state.day - FINAL_ACT_NIGHT) % 3 === 0) {
+    state.heatLevel += 1;
+    addFloatingText(
+      state,
+      `ENDLESS HEAT UP! (Heat ${state.heatLevel})`,
+      state.player.x,
+      state.player.y,
+      96,
+      '#ff9b6b',
+      1.28,
+      2.0,
+      { priority: 'high' }
+    );
+  }
+
   addFloatingText(
     state,
     `NIGHT ${state.day} SURVIVED! +${bonusTimber}T +${bonusEssence}E`,
@@ -72,6 +115,14 @@ export function enterDawn(state: GameState): void {
     1.8,
     { priority: 'high' }
   );
+}
+
+export function continueIntoEndless(state: GameState): boolean {
+  if (state.phase !== 'VICTORY') return false;
+  state.endlessMode = true;
+  state.heatLevel += 1;
+  beginNextMorning(state);
+  return true;
 }
 
 export function beginNextMorning(state: GameState): void {
@@ -114,6 +165,7 @@ export const phaseSystem: SimulationSystem = {
       if (state.player.hp <= 0) {
         state.phase = 'GAME_OVER';
         state.gameOverReason = 'player';
+        state.stats.score = computeRunScore(state);
         return;
       }
       state.phaseTimer -= ctx.dt;
@@ -129,11 +181,13 @@ export const phaseSystem: SimulationSystem = {
       if (state.player.hp <= 0) {
         state.phase = 'GAME_OVER';
         state.gameOverReason = 'player';
+        state.stats.score = computeRunScore(state);
         return;
       }
       if (state.camp.hp <= 0) {
         state.phase = 'GAME_OVER';
         state.gameOverReason = 'camp';
+        state.stats.score = computeRunScore(state);
         return;
       }
       if (state.wave.spawnQueue.length === 0 && state.enemies.length === 0) {

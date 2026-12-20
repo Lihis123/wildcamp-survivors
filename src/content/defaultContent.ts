@@ -1,15 +1,19 @@
 import {
+  defineAchievement,
   defineAffix,
   defineBiome,
   defineBoss,
   defineCampUpgrade,
   defineElement,
   defineEnemy,
+  defineMetaPerk,
   defineRelic,
   defineSpecies,
   defineStatus,
-  defineSynergy
+  defineSynergy,
+  defineTrainer
 } from './registry';
+import { computeActiveSynergies } from '../engine/synergies';
 import type { AbilitySpec, CampStructure } from '../engine/types';
 
 export const DEFAULT_MAX_CAMP_UPGRADE_LEVEL = 5;
@@ -1047,6 +1051,36 @@ export function registerDefaultContent(): void {
     visual: { shape: 'horned', crown: true }
   });
 
+  defineBoss({
+    id: 'apex_overlord',
+    archetype: 'apex_overlord',
+    name: 'Apex Overlord',
+    baseHp: 980,
+    speed: 74,
+    damage: 38,
+    radius: 38,
+    height: 86,
+    attackRange: 72,
+    attackCooldown: 1.35,
+    attackWindup: 0.4,
+    aoeSlamRadius: 130,
+    burstReward: 50,
+    essenceReward: 90,
+    cost: 30,
+    minNight: 10,
+    bossCadence: 10,
+    isFinalBoss: true,
+    specialKind: 'elemental_barrage',
+    specialCooldown: 4.5,
+    phase2Threshold: 0.5,
+    weight: 10,
+    tags: ['boss', 'final', 'heavy'],
+    targetPriority: 'nearest_ally_or_camp',
+    aggroRadius: 420,
+    attackMode: 'melee',
+    visual: { shape: 'brute', crown: true }
+  });
+
   // ---- Biomes ----
   defineBiome({
     id: 'woodland',
@@ -1550,5 +1584,147 @@ export function registerDefaultContent(): void {
     description: 'Cycles element every 4 seconds.',
     minNight: 4,
     weight: 16
+  });
+
+  // ---- Trainers ----
+  defineTrainer({
+    id: 'ranger',
+    name: 'Ranger',
+    description: '+10 starting Timber and +10% companion Move Speed.',
+    unlockCost: 0,
+    accentColor: '#57b85f',
+    startingTimber: 10,
+    modifiers: [{ source: 'trainer:ranger', stat: 'moveSpeed', mult: 1.1 }]
+  });
+
+  defineTrainer({
+    id: 'pyromancer',
+    name: 'Pyromancer',
+    description: 'Starts with Ember Charm relic and +15 Essence.',
+    unlockCost: 40,
+    accentColor: '#ef6c3f',
+    startingEssence: 15,
+    startingRelics: ['ember_charm']
+  });
+
+  defineTrainer({
+    id: 'warden',
+    name: 'Warden',
+    description: '+60 camp Max HP, +35 starting Shield, and -10% camp DMG taken.',
+    unlockCost: 50,
+    accentColor: '#c48f5a',
+    startingCampMaxHp: 60,
+    startingCampShield: 35,
+    modifiers: [{ source: 'trainer:warden', stat: 'campDamageTaken', mult: 0.9 }]
+  });
+
+  defineTrainer({
+    id: 'tempest',
+    name: 'Tempest',
+    description: '-20% Dash cooldown and +20% Burst charge gain.',
+    unlockCost: 65,
+    accentColor: '#f2c938',
+    modifiers: [
+      { source: 'trainer:tempest', stat: 'dashCooldown', mult: 0.8 },
+      { source: 'trainer:tempest', stat: 'burstGain', mult: 1.2 }
+    ]
+  });
+
+  // ---- Meta Perks ----
+  defineMetaPerk({
+    id: 'perk_timber',
+    name: 'Stockpiled Logs',
+    description: 'Start every run with +20 Timber.',
+    cost: 25,
+    startingTimber: 20
+  });
+
+  defineMetaPerk({
+    id: 'perk_essence',
+    name: 'Bottled Sparks',
+    description: 'Start every run with +20 Essence.',
+    cost: 30,
+    startingEssence: 20
+  });
+
+  defineMetaPerk({
+    id: 'perk_camp_hull',
+    name: 'Reinforced Hearth',
+    description: 'Start every run with +50 Camp Max HP.',
+    cost: 40,
+    startingCampMaxHp: 50
+  });
+
+  defineMetaPerk({
+    id: 'perk_trainer_vitality',
+    name: 'Trail Rations',
+    description: 'Start every run with +25 Trainer Max HP.',
+    cost: 35,
+    startingPlayerMaxHp: 25
+  });
+
+  // ---- Achievements ----
+  defineAchievement({
+    id: 'ach_first_night',
+    name: 'First Dawn',
+    description: 'Survive Night 1.',
+    reward: 15,
+    check: (s) => s.stats.nightsSurvived >= 1
+  });
+
+  defineAchievement({
+    id: 'ach_boss_slayer',
+    name: 'Boss Slayer',
+    description: 'Defeat a Night boss.',
+    reward: 25,
+    check: (s) => s.stats.bossesDefeated >= 1
+  });
+
+  defineAchievement({
+    id: 'ach_evolve_3',
+    name: 'Ascended Pack',
+    description: 'Trigger 3 companion evolutions in a single run.',
+    reward: 25,
+    check: (s) => s.stats.evolutionsTriggered >= 3
+  });
+
+  defineAchievement({
+    id: 'ach_synergy_master',
+    name: 'Synergy Master',
+    description: 'Activate 2 or more squad synergies simultaneously.',
+    reward: 20,
+    check: (s) => computeActiveSynergies(s).length >= 2
+  });
+
+  defineAchievement({
+    id: 'ach_fortress',
+    name: 'Iron Bastion',
+    description: 'Raise Main Camp to Level 6 or higher.',
+    reward: 25,
+    check: (s) => s.camp.level >= 6
+  });
+
+  defineAchievement({
+    id: 'ach_victory',
+    name: 'Nightbreaker',
+    description: 'Clear Act 1 by surviving Night 10.',
+    reward: 60,
+    check: (s) => s.victoryReached || s.stats.nightsSurvived >= 10
+  });
+
+  defineAchievement({
+    id: 'ach_endless_12',
+    name: 'Endless Warden',
+    description: 'Survive Night 12 in Endless Mode.',
+    reward: 50,
+    check: (s) => s.stats.nightsSurvived >= 12
+  });
+
+  defineAchievement({
+    id: 'ach_relic_hunter',
+    name: 'Relic Hunter',
+    description: 'Collect 3 or more relics in a single run.',
+    reward: 25,
+    check: (s) => s.relics.length >= 3
   });
 }

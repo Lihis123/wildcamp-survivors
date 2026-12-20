@@ -145,6 +145,15 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (!Array.isArray(candidate.banishedSpeciesIds)) {
       candidate.banishedSpeciesIds = [];
     }
+    if (typeof candidate.trainerId !== 'string') candidate.trainerId = 'ranger';
+    if (typeof candidate.heatLevel !== 'number') candidate.heatLevel = 0;
+    if (typeof candidate.endlessMode !== 'boolean') candidate.endlessMode = false;
+    if (typeof candidate.victoryReached !== 'boolean') candidate.victoryReached = false;
+    if (typeof candidate.isDailyRun !== 'boolean') candidate.isDailyRun = false;
+    if (candidate.stats) {
+      if (typeof candidate.stats.bossesDefeated !== 'number') candidate.stats.bossesDefeated = 0;
+      if (typeof candidate.stats.score !== 'number') candidate.stats.score = 0;
+    }
     if (typeof candidate.draftRerollsUsed !== 'number') {
       candidate.draftRerollsUsed = 0;
     }
@@ -206,7 +215,7 @@ export function deserializeRun(rawJson: string): GameState | null {
 export function saveRunToStorage(state: GameState, storage?: StorageLike | null): boolean {
   const store = storage === undefined ? getDefaultStorage() : storage;
   if (!store) return false;
-  if (state.phase === 'TITLE' || state.phase === 'GAME_OVER') return false;
+  if (state.phase === 'TITLE' || state.phase === 'GAME_OVER' || state.phase === 'VICTORY') return false;
   try {
     store.setItem(SAVE_STORAGE_KEY, serializeRun(state));
     return true;

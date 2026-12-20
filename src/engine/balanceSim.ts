@@ -3,6 +3,7 @@ import { onGameEvent } from './events';
 import {
   FIXED_DT,
   buyCampUpgrade,
+  continueIntoEndless,
   createEmptyInput,
   createNewGame,
   pickDraftCard,
@@ -302,6 +303,14 @@ export function runHeadlessRun(seed: number, options: SimRunOptions = {}): SimRu
       if (state.phase === 'GAME_OVER') {
         reason = state.gameOverReason ?? 'player';
         break;
+      }
+      if (state.phase === 'VICTORY') {
+        if (state.stats.nightsSurvived >= maxNights) {
+          reason = 'survivedMax';
+          break;
+        }
+        continueIntoEndless(state);
+        continue;
       }
       if (state.stats.nightsSurvived >= maxNights) {
         reason = 'survivedMax';

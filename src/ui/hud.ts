@@ -40,6 +40,7 @@ export class HudController {
   private essenceEl = document.getElementById('hud-essence') as HTMLElement;
   private phaseBadge = document.getElementById('hud-phase-badge') as HTMLElement;
   private phaseTimer = document.getElementById('hud-phase-timer') as HTMLElement;
+  private heatBadge = document.getElementById('hud-heat') as HTMLElement | null;
   private biomeEl = document.getElementById('hud-biome') as HTMLElement;
   private btnCampUpgrades = document.getElementById('btn-camp-upgrades') as HTMLButtonElement;
   private campBadge = document.getElementById('hud-camp-badge') as HTMLElement;
@@ -130,6 +131,16 @@ export class HudController {
     }
 
     this.biomeEl.textContent = state.map.biomeName;
+    if (this.heatBadge) {
+      if (state.heatLevel > 0 || state.endlessMode) {
+        this.heatBadge.hidden = false;
+        this.heatBadge.textContent = state.endlessMode
+          ? `ENDLESS H${state.heatLevel}`
+          : `H${state.heatLevel}`;
+      } else {
+        this.heatBadge.hidden = true;
+      }
+    }
 
     // Boss bar
     const boss = state.enemies.find((e) => e.isBoss);

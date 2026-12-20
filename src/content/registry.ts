@@ -13,12 +13,15 @@ import type {
   EnemyArchetype,
   GameEventHandler,
   GameEventName,
+  GameState,
+  MetaPerkId,
   Modifier,
   ObstacleKind,
   RelicId,
   ResourceStock,
   StatusId,
-  StatusStackRule
+  StatusStackRule,
+  TrainerId
 } from '../engine/types';
 
 export interface ElementDef {
@@ -145,9 +148,44 @@ export interface EnemyDef {
 export interface BossDef extends EnemyDef {
   isBoss: true;
   bossCadence: number;
+  isFinalBoss?: boolean;
   specialKind?: 'nova_slam' | 'summon_pack' | 'elemental_barrage';
   specialCooldown?: number;
   phase2Threshold?: number;
+}
+
+export interface TrainerDef {
+  id: TrainerId;
+  name: string;
+  description: string;
+  unlockCost: number;
+  accentColor: string;
+  startingTimber?: number;
+  startingEssence?: number;
+  startingCampMaxHp?: number;
+  startingCampShield?: number;
+  startingPlayerMaxHp?: number;
+  startingRelics?: readonly RelicId[];
+  modifiers?: readonly Modifier[];
+}
+
+export interface MetaPerkDef {
+  id: MetaPerkId;
+  name: string;
+  description: string;
+  cost: number;
+  startingTimber?: number;
+  startingEssence?: number;
+  startingCampMaxHp?: number;
+  startingPlayerMaxHp?: number;
+}
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  description: string;
+  reward: number;
+  check: (state: GameState) => boolean;
 }
 
 export interface SynergyDef {
@@ -217,6 +255,9 @@ export interface RegistrySnapshot {
   relics: Map<RelicId, RelicDef>;
   synergies: Map<string, SynergyDef>;
   affixes: Map<AffixId, AffixDef>;
+  trainers: Map<TrainerId, TrainerDef>;
+  metaPerks: Map<MetaPerkId, MetaPerkDef>;
+  achievements: Map<string, AchievementDef>;
 }
 
 export interface RegistryValidationResult {
@@ -245,6 +286,9 @@ export class ContentRegistry {
   readonly relics = new Map<RelicId, RelicDef>();
   readonly synergies = new Map<string, SynergyDef>();
   readonly affixes = new Map<AffixId, AffixDef>();
+  readonly trainers = new Map<TrainerId, TrainerDef>();
+  readonly metaPerks = new Map<MetaPerkId, MetaPerkDef>();
+  readonly achievements = new Map<string, AchievementDef>();
 
   // Synced live compatibility structures updated on every define* / restore
   readonly elementInfoLive: Record<string, ElementMeta> = {};
@@ -365,6 +409,21 @@ export class ContentRegistry {
     return def;
   }
 
+  defineTrainer(def: TrainerDef): TrainerDef {
+    this.trainers.set(def.id, def);
+    return def;
+  }
+
+  defineMetaPerk(def: MetaPerkDef): MetaPerkDef {
+    this.metaPerks.set(def.id, def);
+    return def;
+  }
+
+  defineAchievement(def: AchievementDef): AchievementDef {
+    this.achievements.set(def.id, def);
+    return def;
+  }
+
   snapshot(): RegistrySnapshot {
     return {
       elements: new Map(this.elements),
@@ -376,7 +435,10 @@ export class ContentRegistry {
       campUpgrades: new Map(this.campUpgrades),
       relics: new Map(this.relics),
       synergies: new Map(this.synergies),
-      affixes: new Map(this.affixes)
+      affixes: new Map(this.affixes),
+      trainers: new Map(this.trainers),
+      metaPerks: new Map(this.metaPerks),
+      achievements: new Map(this.achievements)
     };
   }
 
@@ -401,6 +463,12 @@ export class ContentRegistry {
     for (const [k, v] of snap.synergies) this.synergies.set(k, v);
     this.affixes.clear();
     for (const [k, v] of snap.affixes) this.affixes.set(k, v);
+    this.trainers.clear();
+    for (const [k, v] of snap.trainers) this.trainers.set(k, v);
+    this.metaPerks.clear();
+    for (const [k, v] of snap.metaPerks) this.metaPerks.set(k, v);
+    this.achievements.clear();
+    for (const [k, v] of snap.achievements) this.achievements.set(k, v);
 
     this.syncElementLive();
     this.syncSpeciesLive();
@@ -582,6 +650,34 @@ export class ContentRegistry {
       }
     }
 
+    // Trainers
+    for (const tr of this.trainers.values()) {
+      if (tr.unlockCost < 0) {
+        errors.push(`Trainer "${tr.id}" has negative unlockCost`);
+      }
+      if (tr.startingRelics) {
+        for (const rid of tr.startingRelics) {
+          if (!this.relics.has(rid)) {
+            errors.push(`Trainer "${tr.id}" startingRelics references unknown relic "${rid}"`);
+          }
+        }
+      }
+    }
+
+    // Meta perks
+    for (const pk of this.metaPerks.values()) {
+      if (pk.cost < 0) {
+        errors.push(`MetaPerk "${pk.id}" has negative cost`);
+      }
+    }
+
+    // Achievements
+    for (const ach of this.achievements.values()) {
+      if (ach.reward < 0) {
+        errors.push(`Achievement "${ach.id}" has negative reward`);
+      }
+    }
+
     return { ok: errors.length === 0, errors };
   }
 
@@ -616,6 +712,9 @@ export const defineCampUpgrade = (def: CampUpgradeDef) => defaultRegistry.define
 export const defineRelic = (def: RelicDef) => defaultRegistry.defineRelic(def);
 export const defineSynergy = (def: SynergyDef) => defaultRegistry.defineSynergy(def);
 export const defineAffix = (def: AffixDef) => defaultRegistry.defineAffix(def);
+export const defineTrainer = (def: TrainerDef) => defaultRegistry.defineTrainer(def);
+export const defineMetaPerk = (def: MetaPerkDef) => defaultRegistry.defineMetaPerk(def);
+export const defineAchievement = (def: AchievementDef) => defaultRegistry.defineAchievement(def);
 
 // Lookup helpers
 export function getElementDef(id: ElementType): ElementDef | undefined {
@@ -699,6 +798,26 @@ export function getAllAffixes(): AffixDef[] {
 
 export function getAffixDef(id: AffixId): AffixDef | undefined {
   return defaultRegistry.affixes.get(id);
+}
+
+export function getAllTrainers(): TrainerDef[] {
+  return Array.from(defaultRegistry.trainers.values());
+}
+
+export function getTrainerDef(id: TrainerId): TrainerDef | undefined {
+  return defaultRegistry.trainers.get(id);
+}
+
+export function getAllMetaPerks(): MetaPerkDef[] {
+  return Array.from(defaultRegistry.metaPerks.values());
+}
+
+export function getMetaPerkDef(id: MetaPerkId): MetaPerkDef | undefined {
+  return defaultRegistry.metaPerks.get(id);
+}
+
+export function getAllAchievements(): AchievementDef[] {
+  return Array.from(defaultRegistry.achievements.values());
 }
 
 export const validateRegistry = () => defaultRegistry.validate();

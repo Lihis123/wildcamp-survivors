@@ -297,7 +297,9 @@ export const enemySystem: SimulationSystem = {
                   e.element,
                   state.day,
                   e.x + Math.cos(a) * 58,
-                  e.y + Math.sin(a) * 58
+                  e.y + Math.sin(a) * 58,
+                  [],
+                  state.heatLevel
                 );
                 state.enemies.push(minion);
                 enemyGrid.insert(minion);
@@ -568,6 +570,9 @@ export const enemySystem: SimulationSystem = {
         state.burstCharge = Math.min(state.burstMax, state.burstCharge + def.burstReward * burstMult);
         state.resources.essence += Math.round(def.essenceReward * essenceMult);
         state.stats.enemiesDefeated += 1;
+        if (e.isBoss) {
+          state.stats.bossesDefeated += 1;
+        }
         state.wave.killedCount += 1;
         emitGameEvent(state, 'onKill', { enemy: e });
 
@@ -580,7 +585,9 @@ export const enemySystem: SimulationSystem = {
               e.element,
               state.day,
               e.x + ox,
-              e.y
+              e.y,
+              [],
+              state.heatLevel
             );
             mini.maxHp = Math.max(12, Math.round(mini.maxHp * 0.5));
             mini.hp = mini.maxHp;

@@ -1,4 +1,4 @@
-import { getCampUpgradeDef } from '../content/index';
+import { getCampUpgradeDef, getMetaPerkDef, getTrainerDef } from '../content/index';
 import { createInitialCamp, purchaseCampUpgrade, repairCampWithResources } from './camp';
 import {
   DRAFT_REROLL_BASE_COST,
@@ -31,9 +31,31 @@ import {
 } from './systems/combat';
 import { COMPANION_PICKUP_ANCHOR_RADIUS, COMPANION_PICKUP_SELF_RADIUS } from './systems/companionSystem';
 import { resolveDayEventOption } from './systems/daySystem';
-import { DAWN_DURATION, DAY_DURATION, DUSK_DURATION } from './systems/phaseSystem';
+import {
+  DAWN_DURATION,
+  DAY_DURATION,
+  DUSK_DURATION,
+  FINAL_ACT_NIGHT,
+  continueIntoEndless
+} from './systems/phaseSystem';
 import { PICKUP_COLLECT_PADDING } from './systems/pickupSystem';
-import type { CampUpgradeId, EnemyInstance, GameState, InputState } from './types';
+import type {
+  CampUpgradeId,
+  EnemyInstance,
+  GameState,
+  InputState,
+  MetaPerkId,
+  Modifier,
+  RelicId,
+  TrainerId
+} from './types';
+
+export interface NewGameOptions {
+  trainerId?: TrainerId;
+  heatLevel?: number;
+  isDailyRun?: boolean;
+  unlockedPerks?: readonly MetaPerkId[];
+}
 
 export const FIXED_DT = 1 / 60;
 export {
@@ -47,11 +69,13 @@ export {
   DRAFT_SKIP_ESSENCE,
   DRAFT_SKIP_TIMBER,
   DUSK_DURATION,
+  FINAL_ACT_NIGHT,
   MAX_BANISHES_PER_RUN,
   MAX_FLOATING_TEXTS,
   PICKUP_COLLECT_PADDING,
   addFloatingText,
   banishDraftSpecies,
+  continueIntoEndless,
   getDraftRerollCost,
   pickDraftRelic,
   rerollMorningDraft,
@@ -73,19 +97,59 @@ export function createEmptyInput(): InputState {
   };
 }
 
-export function createNewGame(seed?: number): GameState {
+export function createNewGame(seed?: number, options: NewGameOptions = {}): GameState {
   const runSeed =
     seed !== undefined ? seed >>> 0 : (Math.floor(Math.random() * 0xffffffff) >>> 0) || 12345;
   const map = generateDynamicMap(runSeed, 1);
 
+  const requestedTrainerId = options.trainerId ?? 'ranger';
+  const trainerDef = getTrainerDef(requestedTrainerId) ?? getTrainerDef('ranger');
+  const trainerId: TrainerId = trainerDef?.id ?? 'ranger';
+  const heatLevel = Math.max(0, Math.min(10, Math.floor(options.heatLevel ?? 0)));
+  const isDailyRun = Boolean(options.isDailyRun);
+
+  let timber = 15 + (trainerDef?.startingTimber ?? 0);
+  let essence = 10 + (trainerDef?.startingEssence ?? 0);
+  const camp = createInitialCamp();
+  if (trainerDef?.startingCampMaxHp) {
+    camp.maxHp += trainerDef.startingCampMaxHp;
+    camp.hp = camp.maxHp;
+  }
+  if (trainerDef?.startingCampShield) {
+    camp.shield += trainerDef.startingCampShield;
+  }
+  let playerMaxHp = 100 + (trainerDef?.startingPlayerMaxHp ?? 0);
+
+  const modifiers: Modifier[] = trainerDef?.modifiers ? trainerDef.modifiers.map((m) => ({ ...m })) : [];
+  const relics: RelicId[] = trainerDef?.startingRelics ? [...trainerDef.startingRelics] : [];
+
+  if (options.unlockedPerks) {
+    for (const perkId of options.unlockedPerks) {
+      const perk = getMetaPerkDef(perkId);
+      if (!perk) continue;
+      if (perk.startingTimber) timber += perk.startingTimber;
+      if (perk.startingEssence) essence += perk.startingEssence;
+      if (perk.startingCampMaxHp) {
+        camp.maxHp += perk.startingCampMaxHp;
+        camp.hp = camp.maxHp;
+      }
+      if (perk.startingPlayerMaxHp) playerMaxHp += perk.startingPlayerMaxHp;
+    }
+  }
+
   return {
     runSeed,
+    trainerId,
+    heatLevel,
+    endlessMode: false,
+    victoryReached: false,
+    isDailyRun,
     day: 1,
     phase: 'TITLE',
     phaseTimer: 0,
     phaseDuration: 0,
     time: 0,
-    camp: createInitialCamp(),
+    camp,
     player: {
       x: 0,
       y: 95,
@@ -94,8 +158,8 @@ export function createNewGame(seed?: number): GameState {
       vy: 0,
       radius: 15,
       height: 36,
-      hp: 100,
-      maxHp: 100,
+      hp: playerMaxHp,
+      maxHp: playerMaxHp,
       speed: 215,
       facing: 0,
       walkPhase: 0,
@@ -131,18 +195,20 @@ export function createNewGame(seed?: number): GameState {
     rallyPoint: null,
     focusTargetId: null,
     resources: {
-      timber: 15,
-      essence: 10
+      timber,
+      essence
     },
-    modifiers: [],
-    relics: [],
+    modifiers,
+    relics,
     burstCharge: 0,
     burstMax: 100,
     stats: {
       nightsSurvived: 0,
       enemiesDefeated: 0,
       cardsPicked: 0,
-      evolutionsTriggered: 0
+      evolutionsTriggered: 0,
+      bossesDefeated: 0,
+      score: 0
     },
     gameOverReason: null,
     nextEntityId: 1,

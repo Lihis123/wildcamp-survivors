@@ -25,7 +25,11 @@ export type GamePhase =
   | 'DUSK'
   | 'NIGHT'
   | 'DAWN'
+  | 'VICTORY'
   | 'GAME_OVER';
+
+export type TrainerId = string;
+export type MetaPerkId = string;
 
 export type CompanionRole = 'striker' | 'ranged' | 'tank' | 'support' | 'aoe';
 
@@ -712,10 +716,17 @@ export interface RunStats {
   enemiesDefeated: number;
   cardsPicked: number;
   evolutionsTriggered: number;
+  bossesDefeated: number;
+  score: number;
 }
 
 export interface GameState {
   runSeed: number;
+  trainerId: TrainerId;
+  heatLevel: number;
+  endlessMode: boolean;
+  victoryReached: boolean;
+  isDailyRun: boolean;
   day: number;
   phase: GamePhase;
   phaseTimer: number;

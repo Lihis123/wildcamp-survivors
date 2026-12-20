@@ -1,4 +1,10 @@
-import { getRelicDef } from '../content/index';
+import {
+  getAllAchievements,
+  getAllMetaPerks,
+  getAllTrainers,
+  getRelicDef,
+  getTrainerDef
+} from '../content/index';
 import {
   CAMP_REPAIR_COST,
   CAMP_UPGRADE_DEFS,
@@ -17,11 +23,31 @@ import {
   getElementMatchupSummary,
   getElementMeta
 } from '../engine/elements';
+import {
+  getDailySeed,
+  type MetaProfile,
+  type RecordRunResult
+} from '../engine/meta';
 import type { SaveSummary } from '../engine/save';
-import type { CampUpgradeId, DayEvent, DraftCard, GameState, RelicId } from '../engine/types';
+import type {
+  CampUpgradeId,
+  DayEvent,
+  DraftCard,
+  GameState,
+  MetaPerkId,
+  RelicId,
+  TrainerId
+} from '../engine/types';
+
+export interface RunStartParams {
+  trainerId: TrainerId;
+  heatLevel: number;
+  seedRaw: string;
+  isDailyRun: boolean;
+}
 
 export interface DialogCallbacks {
-  onStartNewRun: () => void;
+  onStartNewRun: (params: RunStartParams) => void;
   onContinueRun: () => void;
   onPickCard: (cardId: string) => void;
   onPickRelic: (relicId: RelicId) => void;
@@ -34,6 +60,13 @@ export interface DialogCallbacks {
   onCloseCamp: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onReturnToTitle: () => void;
+  onContinueEndless: () => void;
+  onFinishVictory: () => void;
+  onUnlockTrainer: (trainerId: TrainerId) => void;
+  onUnlockPerk: (perkId: MetaPerkId) => void;
+  onSelectTrainer: (trainerId: TrainerId) => void;
+  onSelectHeat: (heat: number) => void;
 }
 
 export class DialogsController {
@@ -44,6 +77,30 @@ export class DialogsController {
   private campDialog = document.getElementById('dialog-camp') as HTMLDialogElement;
   private pauseDialog = document.getElementById('dialog-pause') as HTMLDialogElement;
   private gameOverDialog = document.getElementById('dialog-gameover') as HTMLDialogElement;
+  private victoryDialog = document.getElementById('dialog-victory') as HTMLDialogElement | null;
+  private metaDialog = document.getElementById('dialog-meta') as HTMLDialogElement | null;
+
+  private titleStarshards = document.getElementById('title-starshards') as HTMLElement | null;
+  private titleBest = document.getElementById('title-best') as HTMLElement | null;
+  private selectTrainer = document.getElementById('select-trainer') as HTMLSelectElement | null;
+  private selectHeat = document.getElementById('select-heat') as HTMLSelectElement | null;
+  private inputSeed = document.getElementById('input-seed') as HTMLInputElement | null;
+  private btnDailySeed = document.getElementById('btn-daily-seed') as HTMLButtonElement | null;
+  private btnOpenMeta = document.getElementById('btn-open-meta') as HTMLButtonElement | null;
+  private titleTrainerDesc = document.getElementById('title-trainer-desc') as HTMLElement | null;
+  private victorySummary = document.getElementById('victory-summary') as HTMLElement | null;
+  private victoryRewards = document.getElementById('victory-rewards') as HTMLElement | null;
+  private victoryRoster = document.getElementById('victory-roster') as HTMLElement | null;
+  private metaStarshards = document.getElementById('meta-starshards') as HTMLElement | null;
+  private metaTrainers = document.getElementById('meta-trainers') as HTMLElement | null;
+  private metaPerks = document.getElementById('meta-perks') as HTMLElement | null;
+  private metaAchievements = document.getElementById('meta-achievements') as HTMLElement | null;
+  private metaHistory = document.getElementById('meta-history') as HTMLElement | null;
+  private gameOverRewards = document.getElementById('gameover-rewards') as HTMLElement | null;
+  private statBosses = document.getElementById('stat-bosses') as HTMLElement | null;
+  private statScore = document.getElementById('stat-score') as HTMLElement | null;
+  private pendingDailySeed: number | null = null;
+  private lastMetaProfile: MetaProfile | null = null;
 
   private campEyebrow = document.getElementById('camp-eyebrow') as HTMLElement;
   private campModalTimber = document.getElementById('camp-modal-timber') as HTMLElement;
@@ -82,7 +139,53 @@ export class DialogsController {
     const btnNewRun = document.getElementById('btn-new-run') as HTMLButtonElement;
     btnNewRun.addEventListener('click', () => {
       if (this.titleDialog.open) this.titleDialog.close('start');
-      this.callbacks.onStartNewRun();
+      const seedRaw = this.inputSeed?.value ?? '';
+      const isDailyRun =
+        this.pendingDailySeed !== null && seedRaw.trim() === String(this.pendingDailySeed);
+      this.callbacks.onStartNewRun({
+        trainerId: this.selectTrainer?.value || 'ranger',
+        heatLevel: Number(this.selectHeat?.value ?? 0) || 0,
+        seedRaw,
+        isDailyRun
+      });
+    });
+
+    this.selectTrainer?.addEventListener('change', () => {
+      const id = this.selectTrainer?.value || 'ranger';
+      this.callbacks.onSelectTrainer(id);
+      this.updateTrainerDesc(id);
+    });
+
+    this.selectHeat?.addEventListener('change', () => {
+      this.callbacks.onSelectHeat(Number(this.selectHeat?.value ?? 0) || 0);
+    });
+
+    this.btnDailySeed?.addEventListener('click', () => {
+      const daily = getDailySeed();
+      this.pendingDailySeed = daily;
+      if (this.inputSeed) this.inputSeed.value = String(daily);
+    });
+
+    this.btnOpenMeta?.addEventListener('click', () => {
+      if (this.lastMetaProfile) {
+        this.showMeta(this.lastMetaProfile);
+      }
+    });
+
+    const btnVictoryEndless = document.getElementById('btn-victory-endless') as HTMLButtonElement | null;
+    btnVictoryEndless?.addEventListener('click', () => {
+      if (this.victoryDialog?.open) this.victoryDialog.close('endless');
+      this.callbacks.onContinueEndless();
+    });
+
+    const btnVictoryFinish = document.getElementById('btn-victory-finish') as HTMLButtonElement | null;
+    btnVictoryFinish?.addEventListener('click', () => {
+      if (this.victoryDialog?.open) this.victoryDialog.close('finish');
+      this.callbacks.onFinishVictory();
+    });
+
+    this.victoryDialog?.addEventListener('cancel', (e) => {
+      e.preventDefault();
     });
 
     this.btnContinueRun?.addEventListener('click', () => {
@@ -143,6 +246,8 @@ export class DialogsController {
       this.gameOverDialog.returnValue = '';
       if (value === 'restart') {
         this.callbacks.onRestart();
+      } else if (value === 'title') {
+        this.callbacks.onReturnToTitle();
       }
     });
 
@@ -184,6 +289,8 @@ export class DialogsController {
       Boolean(this.eventDialog?.open) ||
       this.campDialog.open ||
       this.pauseDialog.open ||
+      Boolean(this.victoryDialog?.open) ||
+      Boolean(this.metaDialog?.open) ||
       this.gameOverDialog.open
     );
   }
@@ -204,8 +311,43 @@ export class DialogsController {
     return this.pauseDialog.open;
   }
 
-  showTitle(savedSummary?: SaveSummary | null): void {
+  private updateTrainerDesc(trainerId: TrainerId): void {
+    if (!this.titleTrainerDesc) return;
+    const def = getTrainerDef(trainerId);
+    this.titleTrainerDesc.textContent = def ? `${def.name}: ${def.description}` : '';
+  }
+
+  refreshTitleMeta(profile: MetaProfile): void {
+    this.lastMetaProfile = profile;
+    if (this.titleStarshards) {
+      this.titleStarshards.textContent = `★ ${profile.starshards} Starshards`;
+    }
+    if (this.titleBest) {
+      this.titleBest.textContent = `Best: Night ${profile.bestNight} · Score ${profile.bestScore}`;
+    }
+    if (this.selectTrainer) {
+      this.selectTrainer.replaceChildren();
+      for (const tr of getAllTrainers()) {
+        const unlocked = profile.unlockedTrainers.includes(tr.id);
+        const opt = document.createElement('option');
+        opt.value = tr.id;
+        opt.textContent = unlocked ? tr.name : `${tr.name} (Locked · ★${tr.unlockCost})`;
+        opt.disabled = !unlocked;
+        if (tr.id === profile.selectedTrainerId && unlocked) opt.selected = true;
+        this.selectTrainer.appendChild(opt);
+      }
+      this.updateTrainerDesc(this.selectTrainer.value || profile.selectedTrainerId);
+    }
+    if (this.selectHeat) {
+      this.selectHeat.value = String(profile.selectedHeatLevel);
+    }
+  }
+
+  showTitle(savedSummary?: SaveSummary | null, profile?: MetaProfile): void {
     this.closeAll();
+    if (profile) {
+      this.refreshTitleMeta(profile);
+    }
     if (this.btnContinueRun) {
       if (savedSummary) {
         this.btnContinueRun.hidden = false;
@@ -215,6 +357,147 @@ export class DialogsController {
       }
     }
     if (!this.titleDialog.open) this.titleDialog.showModal();
+  }
+
+  showMeta(profile: MetaProfile): void {
+    this.lastMetaProfile = profile;
+    if (!this.metaDialog) return;
+    this.refreshMeta(profile);
+    if (!this.metaDialog.open) this.metaDialog.showModal();
+  }
+
+  refreshMeta(profile: MetaProfile): void {
+    this.lastMetaProfile = profile;
+    this.refreshTitleMeta(profile);
+    if (this.metaStarshards) {
+      this.metaStarshards.textContent = `★ ${profile.starshards} Starshards`;
+    }
+
+    if (this.metaTrainers) {
+      this.metaTrainers.replaceChildren();
+      for (const tr of getAllTrainers()) {
+        const unlocked = profile.unlockedTrainers.includes(tr.id);
+        const card = document.createElement('div');
+        card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = tr.name;
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = unlocked ? 'Unlocked' : `★ ${tr.unlockCost}`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = tr.description;
+        card.append(head, desc);
+        if (!unlocked) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-upgrade';
+          btn.disabled = profile.starshards < tr.unlockCost;
+          btn.textContent = `Unlock (${tr.unlockCost} ★)`;
+          btn.addEventListener('click', () => this.callbacks.onUnlockTrainer(tr.id));
+          card.appendChild(btn);
+        }
+        this.metaTrainers.appendChild(card);
+      }
+    }
+
+    if (this.metaPerks) {
+      this.metaPerks.replaceChildren();
+      for (const pk of getAllMetaPerks()) {
+        const owned = profile.unlockedPerks.includes(pk.id);
+        const card = document.createElement('div');
+        card.className = owned ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = pk.name;
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = owned ? 'Active' : `★ ${pk.cost}`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = pk.description;
+        card.append(head, desc);
+        if (!owned) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-upgrade';
+          btn.disabled = profile.starshards < pk.cost;
+          btn.textContent = `Buy (${pk.cost} ★)`;
+          btn.addEventListener('click', () => this.callbacks.onUnlockPerk(pk.id));
+          card.appendChild(btn);
+        }
+        this.metaPerks.appendChild(card);
+      }
+    }
+
+    if (this.metaAchievements) {
+      this.metaAchievements.replaceChildren();
+      for (const ach of getAllAchievements()) {
+        const done = profile.unlockedAchievements.includes(ach.id);
+        const card = document.createElement('div');
+        card.className = done ? 'meta-card is-unlocked' : 'meta-card';
+        const head = document.createElement('div');
+        head.className = 'meta-card-head';
+        const name = document.createElement('strong');
+        name.textContent = ach.name;
+        const tag = document.createElement('span');
+        tag.className = 'meta-tag';
+        tag.textContent = done ? 'Earned' : `+${ach.reward} ★`;
+        head.append(name, tag);
+        const desc = document.createElement('span');
+        desc.className = 'small-copy';
+        desc.textContent = ach.description;
+        card.append(head, desc);
+        this.metaAchievements.appendChild(card);
+      }
+    }
+
+    if (this.metaHistory) {
+      this.metaHistory.replaceChildren();
+      if (profile.runHistory.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'small-copy';
+        empty.textContent = 'No completed runs recorded yet.';
+        this.metaHistory.appendChild(empty);
+      } else {
+        for (const h of profile.runHistory) {
+          const row = document.createElement('div');
+          row.className = h.victory ? 'history-row is-victory' : 'history-row';
+          const outcome = h.victory ? 'WIN' : 'LOSS';
+          const dailyTag = h.isDailyRun ? ' · DAILY' : '';
+          row.textContent = `${outcome}${dailyTag} · Night ${h.nightsSurvived} · Kills ${h.enemiesDefeated} · Bosses ${h.bossesDefeated} · Heat ${h.heatLevel} · Score ${h.score} · ★+${h.starshardsEarned} · Seed ${h.seed}`;
+          this.metaHistory.appendChild(row);
+        }
+      }
+    }
+  }
+
+  showVictory(state: GameState): void {
+    this.closeAll();
+    if (!this.victoryDialog) return;
+    if (this.victorySummary) {
+      this.victorySummary.textContent = `Survived Night ${state.stats.nightsSurvived} · ${state.stats.enemiesDefeated} enemies defeated · ${state.stats.bossesDefeated} bosses slain · Score ${state.stats.score}`;
+    }
+    if (this.victoryRewards) {
+      this.victoryRewards.textContent = `Continue into Endless Mode at Heat ${state.heatLevel + 1}, or finish now to bank your Starshards and achievements.`;
+    }
+    if (this.victoryRoster) {
+      this.victoryRoster.replaceChildren();
+      for (const c of state.companions) {
+        const meta = getElementMeta(c.element);
+        const chip = document.createElement('span');
+        chip.className = 'roster-chip';
+        chip.style.borderColor = meta.color;
+        chip.textContent = `${c.formName} Lv.${c.level} ${'★'.repeat(c.stage)}`;
+        this.victoryRoster.appendChild(chip);
+      }
+    }
+    if (!this.victoryDialog.open) this.victoryDialog.showModal();
   }
 
   showDraft(state: GameState): void {
@@ -499,20 +782,41 @@ export class DialogsController {
     if (this.pauseDialog.open) this.pauseDialog.close('resume');
   }
 
-  showGameOver(state: GameState): void {
+  showGameOver(state: GameState, rewardSummary?: RecordRunResult | null): void {
     this.closeAll();
+    const isVictory = state.victoryReached;
     const isCamp = state.gameOverReason === 'camp';
-    this.gameOverHeading.textContent = isCamp ? 'Camp Destroyed' : 'Trainer Defeated';
-    this.gameOverReason.textContent = isCamp
-      ? 'The central Main Camp fell during the night wave.'
-      : 'Your trainer ran out of HP before dawn.';
+    this.gameOverHeading.textContent = isVictory
+      ? 'Run Completed (Victory)'
+      : isCamp
+        ? 'Camp Destroyed'
+        : 'Trainer Defeated';
+    this.gameOverReason.textContent = isVictory
+      ? `You conquered Act 1${state.endlessMode ? ` and pushed to Night ${state.stats.nightsSurvived} in Endless` : ''}!`
+      : isCamp
+        ? 'The central Main Camp fell during the night wave.'
+        : 'Your trainer ran out of HP before dawn.';
 
     this.statNights.textContent = String(state.stats.nightsSurvived);
     this.statKills.textContent = String(state.stats.enemiesDefeated);
+    if (this.statBosses) this.statBosses.textContent = String(state.stats.bossesDefeated);
+    if (this.statScore) this.statScore.textContent = String(state.stats.score);
     this.statCards.textContent = String(state.stats.cardsPicked);
     this.statEvolutions.textContent = String(state.stats.evolutionsTriggered);
     this.statCampLevel.textContent = `Lv.${state.camp.level}`;
     this.statSeed.textContent = String(state.runSeed);
+
+    if (this.gameOverRewards) {
+      if (rewardSummary) {
+        const achText =
+          rewardSummary.newlyUnlockedAchievements.length > 0
+            ? ` · Unlocked: ${rewardSummary.newlyUnlockedAchievements.map((a) => a.name).join(', ')}`
+            : '';
+        this.gameOverRewards.textContent = `Earned ★${rewardSummary.starshardsEarned} Starshards${achText}`;
+      } else {
+        this.gameOverRewards.textContent = '';
+      }
+    }
 
     this.gameOverRoster.replaceChildren();
     for (const c of state.companions) {
@@ -533,6 +837,8 @@ export class DialogsController {
     if (this.eventDialog?.open) this.eventDialog.close();
     if (this.campDialog.open) this.campDialog.close();
     if (this.pauseDialog.open) this.pauseDialog.close();
+    if (this.victoryDialog?.open) this.victoryDialog.close();
+    if (this.metaDialog?.open) this.metaDialog.close();
     if (this.gameOverDialog.open) this.gameOverDialog.close();
   }
 }
