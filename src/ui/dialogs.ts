@@ -135,6 +135,7 @@ export class DialogsController {
   private draftWaitingCountdown = document.getElementById('draft-waiting-countdown') as HTMLElement | null;
   private lastCoopLobby: LobbyState | null = null;
   private localCoopId: string | null = null;
+  private isCoopDraft = false;
 
   private btnOpenSettings = document.getElementById('btn-open-settings') as HTMLButtonElement | null;
   private btnPauseSettings = document.getElementById('btn-pause-settings') as HTMLButtonElement | null;
@@ -923,6 +924,7 @@ export class DialogsController {
   }
 
   refreshDraft(state: GameState, draftCountdown: number | null = null): void {
+    this.isCoopDraft = Boolean(state.coopMode);
     const localPlayer = getLocalPlayer(state);
     const localReady = Boolean(state.coopMode && localPlayer.draftReady);
     this.currentCards = state.draftCards;
@@ -974,7 +976,10 @@ export class DialogsController {
     }
 
     this.draftCardsContainer.replaceChildren();
-    if (localReady) return;
+    if (localReady) {
+      if (this.draftRelicsWrap) this.draftRelicsWrap.hidden = true;
+      return;
+    }
     state.draftCards.forEach((card, idx) => {
       const meta = getElementMeta(card.element);
       const wrap = document.createElement('div');
@@ -1041,12 +1046,12 @@ export class DialogsController {
         btn.append(badgeRow, title, stars, desc, burst);
       }
       btn.addEventListener('click', () => {
-        if (this.draftDialog.open) this.draftDialog.close('picked');
+        if (!this.isCoopDraft && this.draftDialog.open) this.draftDialog.close('picked');
         this.callbacks.onPickCard(card.id);
       });
       wrap.appendChild(btn);
 
-      if (!card.isUpgrade && state.companions.length > 0 && banishesLeft > 0) {
+      if (!card.isUpgrade && localCompCount > 0 && banishesLeft > 0) {
         const banishBtn = document.createElement('button');
         banishBtn.type = 'button';
         banishBtn.className = 'btn-banish';
@@ -1082,7 +1087,7 @@ export class DialogsController {
             rBtn.append(rTitle, rDesc);
           }
           rBtn.addEventListener('click', () => {
-            if (this.draftDialog.open) this.draftDialog.close('relic');
+            if (!this.isCoopDraft && this.draftDialog.open) this.draftDialog.close('relic');
             this.callbacks.onPickRelic(relicId);
           });
           this.draftRelicsContainer.appendChild(rBtn);
@@ -1136,7 +1141,7 @@ export class DialogsController {
     if (!this.draftDialog.open) return;
     const card = this.currentCards[index];
     if (!card) return;
-    this.draftDialog.close('picked');
+    if (!this.isCoopDraft) this.draftDialog.close('picked');
     this.callbacks.onPickCard(card.id);
   }
 
