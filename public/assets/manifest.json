@@ -442,7 +442,28 @@
     "title_bg": "./assets/ui/title_bg.png"
   },
   "audio": {
-    "sfx": {},
-    "music": {}
+    "sfx": {
+      "hit_enemy": "./assets/audio/sfx/hit_enemy.mp3",
+      "hit_ally": "./assets/audio/sfx/hit_ally.mp3",
+      "kill": "./assets/audio/sfx/kill.mp3",
+      "kill_boss": "./assets/audio/sfx/kill_boss.mp3",
+      "faint": "./assets/audio/sfx/faint.mp3",
+      "revive": "./assets/audio/sfx/revive.mp3",
+      "wave_start": "./assets/audio/sfx/wave_start.mp3",
+      "day_start": "./assets/audio/sfx/day_start.mp3",
+      "pickup": "./assets/audio/sfx/pickup.mp3",
+      "burst": "./assets/audio/sfx/burst.mp3",
+      "dash": "./assets/audio/sfx/dash.mp3",
+      "ui_click": "./assets/audio/sfx/ui_click.mp3",
+      "upgrade": "./assets/audio/sfx/upgrade.mp3",
+      "victory": "./assets/audio/sfx/victory.mp3",
+      "game_over": "./assets/audio/sfx/game_over.mp3"
+    },
+    "music": {
+      "title": "./assets/audio/music/title.mp3",
+      "day": "./assets/audio/music/day.mp3",
+      "dusk": "./assets/audio/music/dusk.mp3",
+      "night": "./assets/audio/music/night.mp3"
+    }
   }
 }
