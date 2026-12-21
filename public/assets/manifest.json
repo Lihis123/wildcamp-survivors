@@ -2,82 +2,440 @@
   "version": 1,
   "sprites": {
     "trainers": {
-      "ranger": { "src": "./assets/sprites/trainers/ranger.png", "pixelArt": true }
+      "ranger": {
+        "src": "./assets/sprites/trainers/ranger.png",
+        "pixelArt": true
+      },
+      "pyromancer": {
+        "src": "./assets/sprites/trainers/pyromancer.png",
+        "pixelArt": true
+      },
+      "warden": {
+        "src": "./assets/sprites/trainers/warden.png",
+        "pixelArt": true
+      },
+      "tempest": {
+        "src": "./assets/sprites/trainers/tempest.png",
+        "pixelArt": true
+      }
     },
     "companions": {
-      "emberkit_stage1": { "src": "./assets/sprites/companions/emberkit_1.png", "pixelArt": true },
-      "pebblefin_stage1": { "src": "./assets/sprites/companions/pebblefin_1.png", "pixelArt": true },
-      "sproutling_stage1": { "src": "./assets/sprites/companions/sproutling_1.png", "pixelArt": true }
+      "emberkit_stage1": {
+        "src": "./assets/sprites/companions/emberkit_1.png",
+        "pixelArt": true
+      },
+      "emberkit_stage2": {
+        "src": "./assets/sprites/companions/emberkit_2.png",
+        "pixelArt": true
+      },
+      "emberkit_stage3": {
+        "src": "./assets/sprites/companions/emberkit_3.png",
+        "pixelArt": true
+      },
+      "emberkit_stage3_b": {
+        "src": "./assets/sprites/companions/emberkit_3b.png",
+        "pixelArt": true
+      },
+      "pebblefin_stage1": {
+        "src": "./assets/sprites/companions/pebblefin_1.png",
+        "pixelArt": true
+      },
+      "pebblefin_stage2": {
+        "src": "./assets/sprites/companions/pebblefin_2.png",
+        "pixelArt": true
+      },
+      "pebblefin_stage3": {
+        "src": "./assets/sprites/companions/pebblefin_3.png",
+        "pixelArt": true
+      },
+      "pebblefin_stage3_b": {
+        "src": "./assets/sprites/companions/pebblefin_3b.png",
+        "pixelArt": true
+      },
+      "sproutling_stage1": {
+        "src": "./assets/sprites/companions/sproutling_1.png",
+        "pixelArt": true
+      },
+      "sproutling_stage2": {
+        "src": "./assets/sprites/companions/sproutling_2.png",
+        "pixelArt": true
+      },
+      "sproutling_stage3": {
+        "src": "./assets/sprites/companions/sproutling_3.png",
+        "pixelArt": true
+      },
+      "sproutling_stage3_b": {
+        "src": "./assets/sprites/companions/sproutling_3b.png",
+        "pixelArt": true
+      },
+      "sparkip_stage1": {
+        "src": "./assets/sprites/companions/sparkip_1.png",
+        "pixelArt": true
+      },
+      "sparkip_stage2": {
+        "src": "./assets/sprites/companions/sparkip_2.png",
+        "pixelArt": true
+      },
+      "sparkip_stage3": {
+        "src": "./assets/sprites/companions/sparkip_3.png",
+        "pixelArt": true
+      },
+      "sparkip_stage3_b": {
+        "src": "./assets/sprites/companions/sparkip_3b.png",
+        "pixelArt": true
+      },
+      "cragpup_stage1": {
+        "src": "./assets/sprites/companions/cragpup_1.png",
+        "pixelArt": true
+      },
+      "cragpup_stage2": {
+        "src": "./assets/sprites/companions/cragpup_2.png",
+        "pixelArt": true
+      },
+      "cragpup_stage3": {
+        "src": "./assets/sprites/companions/cragpup_3.png",
+        "pixelArt": true
+      },
+      "cragpup_stage3_b": {
+        "src": "./assets/sprites/companions/cragpup_3b.png",
+        "pixelArt": true
+      },
+      "cinderwing_stage1": {
+        "src": "./assets/sprites/companions/cinderwing_1.png",
+        "pixelArt": true
+      },
+      "cinderwing_stage2": {
+        "src": "./assets/sprites/companions/cinderwing_2.png",
+        "pixelArt": true
+      },
+      "cinderwing_stage3": {
+        "src": "./assets/sprites/companions/cinderwing_3.png",
+        "pixelArt": true
+      },
+      "cinderwing_stage3_b": {
+        "src": "./assets/sprites/companions/cinderwing_3b.png",
+        "pixelArt": true
+      },
+      "dewdrop_stage1": {
+        "src": "./assets/sprites/companions/dewdrop_1.png",
+        "pixelArt": true
+      },
+      "dewdrop_stage2": {
+        "src": "./assets/sprites/companions/dewdrop_2.png",
+        "pixelArt": true
+      },
+      "dewdrop_stage3": {
+        "src": "./assets/sprites/companions/dewdrop_3.png",
+        "pixelArt": true
+      },
+      "dewdrop_stage3_b": {
+        "src": "./assets/sprites/companions/dewdrop_3b.png",
+        "pixelArt": true
+      },
+      "mossmite_stage1": {
+        "src": "./assets/sprites/companions/mossmite_1.png",
+        "pixelArt": true
+      },
+      "mossmite_stage2": {
+        "src": "./assets/sprites/companions/mossmite_2.png",
+        "pixelArt": true
+      },
+      "mossmite_stage3": {
+        "src": "./assets/sprites/companions/mossmite_3.png",
+        "pixelArt": true
+      },
+      "mossmite_stage3_b": {
+        "src": "./assets/sprites/companions/mossmite_3b.png",
+        "pixelArt": true
+      },
+      "voltwisp_stage1": {
+        "src": "./assets/sprites/companions/voltwisp_1.png",
+        "pixelArt": true
+      },
+      "voltwisp_stage2": {
+        "src": "./assets/sprites/companions/voltwisp_2.png",
+        "pixelArt": true
+      },
+      "voltwisp_stage3": {
+        "src": "./assets/sprites/companions/voltwisp_3.png",
+        "pixelArt": true
+      },
+      "voltwisp_stage3_b": {
+        "src": "./assets/sprites/companions/voltwisp_3b.png",
+        "pixelArt": true
+      },
+      "terramaw_stage1": {
+        "src": "./assets/sprites/companions/terramaw_1.png",
+        "pixelArt": true
+      },
+      "terramaw_stage2": {
+        "src": "./assets/sprites/companions/terramaw_2.png",
+        "pixelArt": true
+      },
+      "terramaw_stage3": {
+        "src": "./assets/sprites/companions/terramaw_3.png",
+        "pixelArt": true
+      },
+      "terramaw_stage3_b": {
+        "src": "./assets/sprites/companions/terramaw_3b.png",
+        "pixelArt": true
+      }
     },
     "enemies": {
-      "swarmer": { "src": "./assets/sprites/enemies/swarmer.png", "pixelArt": true },
-      "skirmisher": { "src": "./assets/sprites/enemies/skirmisher.png", "pixelArt": true },
-      "boss": { "src": "./assets/sprites/enemies/boss.png", "pixelArt": true }
+      "swarmer": {
+        "src": "./assets/sprites/enemies/swarmer.png",
+        "pixelArt": true
+      },
+      "skirmisher": {
+        "src": "./assets/sprites/enemies/skirmisher.png",
+        "pixelArt": true
+      },
+      "spitter": {
+        "src": "./assets/sprites/enemies/spitter.png",
+        "pixelArt": true
+      },
+      "charger": {
+        "src": "./assets/sprites/enemies/charger.png",
+        "pixelArt": true
+      },
+      "brute": {
+        "src": "./assets/sprites/enemies/brute.png",
+        "pixelArt": true
+      },
+      "storm_wisp": {
+        "src": "./assets/sprites/enemies/storm_wisp.png",
+        "pixelArt": true
+      },
+      "boss": {
+        "src": "./assets/sprites/enemies/boss.png",
+        "pixelArt": true
+      },
+      "broodmother": {
+        "src": "./assets/sprites/enemies/broodmother.png",
+        "pixelArt": true
+      },
+      "storm_colossus": {
+        "src": "./assets/sprites/enemies/storm_colossus.png",
+        "pixelArt": true
+      },
+      "apex_overlord": {
+        "src": "./assets/sprites/enemies/apex_overlord.png",
+        "pixelArt": true
+      }
     },
     "obstacles": {
-      "tree": { "src": "./assets/sprites/obstacles/tree.png", "pixelArt": true },
-      "rock": { "src": "./assets/sprites/obstacles/rock.png", "pixelArt": true },
-      "pillar": { "src": "./assets/sprites/obstacles/pillar.png", "pixelArt": true },
-      "ruin_wall": { "src": "./assets/sprites/obstacles/ruin_wall.png", "pixelArt": true }
+      "tree": {
+        "src": "./assets/sprites/obstacles/tree.png",
+        "pixelArt": true
+      },
+      "rock": {
+        "src": "./assets/sprites/obstacles/rock.png",
+        "pixelArt": true
+      },
+      "pillar": {
+        "src": "./assets/sprites/obstacles/pillar.png",
+        "pixelArt": true
+      },
+      "ruin_wall": {
+        "src": "./assets/sprites/obstacles/ruin_wall.png",
+        "pixelArt": true
+      }
     },
     "campStructures": {
-      "campfire": { "src": "./assets/sprites/camp/campfire.png", "pixelArt": true },
-      "tent": { "src": "./assets/sprites/camp/tent.png", "pixelArt": true },
-      "crates": { "src": "./assets/sprites/camp/crates.png", "pixelArt": true },
-      "banner": { "src": "./assets/sprites/camp/banner.png", "pixelArt": true },
-      "lantern": { "src": "./assets/sprites/camp/lantern.png", "pixelArt": true },
-      "palisade": { "src": "./assets/sprites/camp/palisade.png", "pixelArt": true },
-      "watchtower": { "src": "./assets/sprites/camp/watchtower.png", "pixelArt": true },
-      "totem": { "src": "./assets/sprites/camp/totem.png", "pixelArt": true }
+      "campfire": {
+        "src": "./assets/sprites/camp/campfire.png",
+        "pixelArt": true
+      },
+      "tent": {
+        "src": "./assets/sprites/camp/tent.png",
+        "pixelArt": true
+      },
+      "crates": {
+        "src": "./assets/sprites/camp/crates.png",
+        "pixelArt": true
+      },
+      "banner": {
+        "src": "./assets/sprites/camp/banner.png",
+        "pixelArt": true
+      },
+      "lantern": {
+        "src": "./assets/sprites/camp/lantern.png",
+        "pixelArt": true
+      },
+      "palisade": {
+        "src": "./assets/sprites/camp/palisade.png",
+        "pixelArt": true
+      },
+      "watchtower": {
+        "src": "./assets/sprites/camp/watchtower.png",
+        "pixelArt": true
+      },
+      "totem": {
+        "src": "./assets/sprites/camp/totem.png",
+        "pixelArt": true
+      }
     },
     "shrines": {
-      "default": { "src": "./assets/sprites/shrines/default.png", "pixelArt": true }
+      "default": {
+        "src": "./assets/sprites/shrines/default.png",
+        "pixelArt": true
+      },
+      "fire": {
+        "src": "./assets/sprites/shrines/fire.png",
+        "pixelArt": true
+      },
+      "water": {
+        "src": "./assets/sprites/shrines/water.png",
+        "pixelArt": true
+      },
+      "grass": {
+        "src": "./assets/sprites/shrines/grass.png",
+        "pixelArt": true
+      },
+      "electric": {
+        "src": "./assets/sprites/shrines/electric.png",
+        "pixelArt": true
+      },
+      "earth": {
+        "src": "./assets/sprites/shrines/earth.png",
+        "pixelArt": true
+      }
     },
     "pickups": {
-      "timber": { "src": "./assets/sprites/pickups/timber.png", "pixelArt": true },
-      "berry": { "src": "./assets/sprites/pickups/berry.png", "pixelArt": true },
-      "charge": { "src": "./assets/sprites/pickups/charge.png", "pixelArt": true }
+      "timber": {
+        "src": "./assets/sprites/pickups/timber.png",
+        "pixelArt": true
+      },
+      "berry": {
+        "src": "./assets/sprites/pickups/berry.png",
+        "pixelArt": true
+      },
+      "charge": {
+        "src": "./assets/sprites/pickups/charge.png",
+        "pixelArt": true
+      }
     },
-    "dayEvents": {}
+    "dayEvents": {
+      "merchant": {
+        "src": "./assets/sprites/events/merchant.png",
+        "pixelArt": true
+      },
+      "blessing_altar": {
+        "src": "./assets/sprites/events/blessing_altar.png",
+        "pixelArt": true
+      },
+      "wounded_ally": {
+        "src": "./assets/sprites/events/wounded_ally.png",
+        "pixelArt": true
+      },
+      "elite_cache": {
+        "src": "./assets/sprites/events/elite_cache.png",
+        "pixelArt": true
+      }
+    }
   },
   "textures": {
     "biomeGround": {
-      "woodland": "./assets/textures/woodland_ground.png"
+      "woodland": "./assets/textures/woodland_ground.png",
+      "ashen": "./assets/textures/ashen_ground.png",
+      "fen": "./assets/textures/fen_ground.png",
+      "highlands": "./assets/textures/highlands_ground.png",
+      "ruins": "./assets/textures/ruins_ground.png"
     },
     "biomeOuter": {
-      "woodland": "./assets/textures/woodland_outer.png"
+      "woodland": "./assets/textures/woodland_outer.png",
+      "ashen": "./assets/textures/ashen_outer.png",
+      "fen": "./assets/textures/fen_outer.png",
+      "highlands": "./assets/textures/highlands_outer.png",
+      "ruins": "./assets/textures/ruins_outer.png"
     }
   },
   "icons": {
-    "elements": {},
+    "elements": {
+      "fire": "./assets/icons/el_fire.png",
+      "water": "./assets/icons/el_water.png",
+      "grass": "./assets/icons/el_grass.png",
+      "electric": "./assets/icons/el_electric.png",
+      "earth": "./assets/icons/el_earth.png",
+      "neutral": "./assets/icons/el_neutral.png"
+    },
     "species": {
       "emberkit": "./assets/icons/emberkit.png",
       "pebblefin": "./assets/icons/pebblefin.png",
-      "sproutling": "./assets/icons/sproutling.png"
+      "sproutling": "./assets/icons/sproutling.png",
+      "sparkip": "./assets/icons/sparkip.png",
+      "cragpup": "./assets/icons/cragpup.png",
+      "cinderwing": "./assets/icons/cinderwing.png",
+      "dewdrop": "./assets/icons/dewdrop.png",
+      "mossmite": "./assets/icons/mossmite.png",
+      "voltwisp": "./assets/icons/voltwisp.png",
+      "terramaw": "./assets/icons/terramaw.png"
     },
     "enemies": {
-      "boss": "./assets/icons/enemy_boss.png"
+      "boss": "./assets/icons/enemy_boss.png",
+      "broodmother": "./assets/icons/enemy_broodmother.png",
+      "storm_colossus": "./assets/icons/enemy_storm_colossus.png",
+      "apex_overlord": "./assets/icons/enemy_apex_overlord.png"
     },
-    "relics": {},
-    "campUpgrades": {},
+    "relics": {
+      "ember_charm": "./assets/icons/relic_ember_charm.png",
+      "swift_boots": "./assets/icons/relic_swift_boots.png",
+      "harvest_sigil": "./assets/icons/relic_harvest_sigil.png",
+      "thorn_crown": "./assets/icons/relic_thorn_crown.png",
+      "storm_capacitor": "./assets/icons/relic_storm_capacitor.png",
+      "frost_lens": "./assets/icons/relic_frost_lens.png",
+      "verdant_heart": "./assets/icons/relic_verdant_heart.png",
+      "wind_cloak": "./assets/icons/relic_wind_cloak.png",
+      "war_banner": "./assets/icons/relic_war_banner.png",
+      "executioner_fang": "./assets/icons/relic_executioner_fang.png",
+      "timber_axe": "./assets/icons/relic_timber_axe.png",
+      "iron_bark": "./assets/icons/relic_iron_bark.png"
+    },
+    "campUpgrades": {
+      "palisade": "./assets/icons/camp_palisade.png",
+      "watchtower": "./assets/icons/camp_watchtower.png",
+      "hearth": "./assets/icons/camp_hearth.png",
+      "totem": "./assets/icons/camp_totem.png"
+    },
     "pickups": {},
     "trainers": {
-      "ranger": "./assets/icons/trainer_ranger.png"
+      "ranger": "./assets/icons/trainer_ranger.png",
+      "pyromancer": "./assets/icons/trainer_pyromancer.png",
+      "warden": "./assets/icons/trainer_warden.png",
+      "tempest": "./assets/icons/trainer_tempest.png"
     }
   },
   "portraits": {
     "trainers": {
-      "ranger": "./assets/portraits/ranger.png"
+      "ranger": "./assets/portraits/ranger.png",
+      "pyromancer": "./assets/portraits/pyromancer.png",
+      "warden": "./assets/portraits/warden.png",
+      "tempest": "./assets/portraits/tempest.png"
     },
     "species": {
       "emberkit": "./assets/portraits/emberkit.png",
       "pebblefin": "./assets/portraits/pebblefin.png",
-      "sproutling": "./assets/portraits/sproutling.png"
+      "sproutling": "./assets/portraits/sproutling.png",
+      "sparkip": "./assets/portraits/sparkip.png",
+      "cragpup": "./assets/portraits/cragpup.png",
+      "cinderwing": "./assets/portraits/cinderwing.png",
+      "dewdrop": "./assets/portraits/dewdrop.png",
+      "mossmite": "./assets/portraits/mossmite.png",
+      "voltwisp": "./assets/portraits/voltwisp.png",
+      "terramaw": "./assets/portraits/terramaw.png"
     },
     "enemies": {
-      "boss": "./assets/portraits/boss.png"
+      "boss": "./assets/portraits/boss.png",
+      "broodmother": "./assets/portraits/broodmother.png",
+      "storm_colossus": "./assets/portraits/storm_colossus.png",
+      "apex_overlord": "./assets/portraits/apex_overlord.png"
     },
-    "dayEvents": {}
+    "dayEvents": {
+      "merchant": "./assets/portraits/event_merchant.png",
+      "blessing_altar": "./assets/portraits/event_blessing_altar.png",
+      "wounded_ally": "./assets/portraits/event_wounded_ally.png",
+      "elite_cache": "./assets/portraits/event_elite_cache.png"
+    }
   },
   "ui": {
     "title_logo": "./assets/ui/title_logo.png",
