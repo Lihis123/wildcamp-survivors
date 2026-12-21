@@ -33,6 +33,7 @@ import {
 } from '../engine/meta';
 import type { SaveSummary } from '../engine/save';
 import type { UserSettings } from '../engine/settings';
+import { assetManager } from '../render/assets';
 import type {
   BiomeId,
   CampUpgradeId,
@@ -455,6 +456,35 @@ export class DialogsController {
     }
   }
 
+  applyUiAssets(): void {
+    const logoSrc = assetManager.resolveUiAsset('title_logo');
+    const heading = document.getElementById('title-heading');
+    if (logoSrc && heading) {
+      const existing = heading.parentElement?.querySelector<HTMLImageElement>('img.title-logo');
+      if (existing) {
+        existing.src = logoSrc;
+      } else {
+        const img = document.createElement('img');
+        img.className = 'title-logo';
+        img.src = logoSrc;
+        img.alt = heading.textContent ?? 'Wildcamp Survivors';
+        img.decoding = 'async';
+        heading.parentElement?.insertBefore(img, heading);
+        heading.hidden = true;
+      }
+    }
+  }
+
+  private createOptionalImg(src: string | undefined, className: string): HTMLImageElement | null {
+    if (!src) return null;
+    const img = document.createElement('img');
+    img.className = className;
+    img.src = src;
+    img.alt = '';
+    img.decoding = 'async';
+    return img;
+  }
+
   showTitle(savedSummary?: SaveSummary | null, profile?: MetaProfile): void {
     this.closeAll();
     if (profile) {
@@ -528,6 +558,8 @@ export class DialogsController {
         head.className = 'meta-card-head';
         const name = document.createElement('strong');
         name.textContent = sp.forms[0];
+        const spIcon = this.createOptionalImg(assetManager.resolveIcon('species', sp.id), 'camp-icon');
+        if (spIcon) head.appendChild(spIcon);
         const tag = document.createElement('span');
         tag.className = 'meta-tag';
         tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
@@ -561,6 +593,8 @@ export class DialogsController {
         head.className = 'meta-card-head';
         const name = document.createElement('strong');
         name.textContent = r.name;
+        const rIcon = this.createOptionalImg(assetManager.resolveIcon('relics', r.id), 'relic-icon');
+        if (rIcon) head.appendChild(rIcon);
         const tag = document.createElement('span');
         tag.className = 'meta-tag';
         tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
@@ -795,7 +829,15 @@ export class DialogsController {
       burst.className = 'card-burst';
       burst.textContent = `Burst: ${card.burstName}`;
 
-      btn.append(badgeRow, title, stars, desc, burst);
+      const cardPortrait =
+        assetManager.resolvePortrait('species', card.speciesId) ??
+        assetManager.resolveIcon('species', card.speciesId);
+      const artEl = this.createOptionalImg(cardPortrait, 'card-art');
+      if (artEl) {
+        btn.append(badgeRow, artEl, title, stars, desc, burst);
+      } else {
+        btn.append(badgeRow, title, stars, desc, burst);
+      }
       btn.addEventListener('click', () => {
         if (this.draftDialog.open) this.draftDialog.close('picked');
         this.callbacks.onPickCard(card.id);
@@ -826,12 +868,17 @@ export class DialogsController {
           const rBtn = document.createElement('button');
           rBtn.type = 'button';
           rBtn.className = 'relic-card';
+          const rIcon = this.createOptionalImg(assetManager.resolveIcon('relics', relicId), 'relic-icon');
           const rTitle = document.createElement('strong');
           rTitle.textContent = `${def.name} (${def.rarity.toUpperCase()})`;
           const rDesc = document.createElement('span');
           rDesc.className = 'small-copy';
           rDesc.textContent = def.description;
-          rBtn.append(rTitle, rDesc);
+          if (rIcon) {
+            rBtn.append(rIcon, rTitle, rDesc);
+          } else {
+            rBtn.append(rTitle, rDesc);
+          }
           rBtn.addEventListener('click', () => {
             if (this.draftDialog.open) this.draftDialog.close('relic');
             this.callbacks.onPickRelic(relicId);
@@ -927,12 +974,17 @@ export class DialogsController {
 
       const top = document.createElement('div');
       top.className = 'camp-card-top';
+      const uIcon = this.createOptionalImg(assetManager.resolveIcon('campUpgrades', def.id), 'camp-icon');
       const title = document.createElement('h2');
       title.textContent = def.name;
       const pips = document.createElement('span');
       pips.className = 'camp-pips';
       pips.textContent = `${'●'.repeat(lv)}${'○'.repeat(def.maxLevel - lv)}`;
-      top.append(title, pips);
+      if (uIcon) {
+        top.append(uIcon, title, pips);
+      } else {
+        top.append(title, pips);
+      }
 
       const desc = document.createElement('p');
       desc.className = 'camp-card-desc';

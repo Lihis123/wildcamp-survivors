@@ -42,6 +42,7 @@ import {
 } from './engine/simulation';
 import type { GamePhase } from './engine/types';
 import { InputManager } from './input/inputManager';
+import { assetManager } from './render/assets';
 import { Renderer } from './render/renderer';
 import './styles.css';
 import { DialogsController } from './ui/dialogs';
@@ -383,6 +384,14 @@ document.addEventListener('visibilitychange', () => {
 // Show initial title modal (with Continue button if a valid save exists)
 dialogs.syncSettings(settings);
 dialogs.showTitle(getSavedRunSummary(), metaProfile);
+
+// Load optional external AssetGen manifest (no-op fallback if empty or absent)
+void assetManager.loadManifest('./assets/manifest.json').then((manifest) => {
+  if (manifest.audio) {
+    soundEngine.loadAudioManifest(manifest.audio);
+  }
+  dialogs.applyUiAssets();
+});
 
 let lastTime = performance.now();
 let accumulator = 0;

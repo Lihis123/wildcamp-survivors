@@ -3,6 +3,7 @@ import { hasAnyAffordableCampAction } from '../engine/camp';
 import { getElementMeta } from '../engine/elements';
 import { computeActiveSynergies } from '../engine/synergies';
 import type { GameState } from '../engine/types';
+import { assetManager } from '../render/assets';
 
 interface PartySlotRefs {
   root: HTMLElement;
@@ -228,6 +229,15 @@ export class HudController {
 
         const top = document.createElement('div');
         top.className = 'party-top';
+        const avatarSrc = assetManager.resolveIcon('species', c.speciesId);
+        if (avatarSrc) {
+          const av = document.createElement('img');
+          av.className = 'party-avatar';
+          av.src = avatarSrc;
+          av.alt = '';
+          av.decoding = 'async';
+          top.appendChild(av);
+        }
         const dot = document.createElement('span');
         dot.className = 'party-dot';
         const name = document.createElement('span');

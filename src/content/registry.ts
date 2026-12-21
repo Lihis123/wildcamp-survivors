@@ -32,6 +32,25 @@ import type {
   TrainerId
 } from '../engine/types';
 
+export type SpriteAssetSpec =
+  | string
+  | {
+      src: string;
+      scale?: number;
+      offsetY?: number;
+      flipDefault?: boolean;
+      pixelArt?: boolean;
+    };
+
+export interface CompanionSpritesDef {
+  stage1?: SpriteAssetSpec;
+  stage2?: SpriteAssetSpec;
+  stage3?: SpriteAssetSpec;
+  stage3Alt?: SpriteAssetSpec;
+  icon?: string;
+  portrait?: string;
+}
+
 export interface ElementDef {
   id: ElementType;
   name: string;
@@ -42,6 +61,7 @@ export interface ElementDef {
   isCore: boolean;
   emitsLight?: boolean;
   matchups: Record<string, number>;
+  icon?: string;
 }
 
 export interface ElementMeta {
@@ -102,6 +122,7 @@ export interface CompanionSpeciesDef {
   hoverZ: number;
   tags?: readonly string[];
   unlockCost?: number;
+  sprites?: CompanionSpritesDef;
   attack: AbilitySpec;
   burst: AbilitySpec;
   altStage3?: BranchEvolutionDef;
@@ -153,6 +174,9 @@ export interface EnemyDef {
   projectileLife?: number;
   lunge?: EnemyLungeDef;
   visual: EnemyVisualDef;
+  sprite?: SpriteAssetSpec;
+  icon?: string;
+  portrait?: string;
 }
 
 export interface SpawnEnemyFn {
@@ -195,6 +219,9 @@ export interface TrainerDef {
   startingPlayerMaxHp?: number;
   startingRelics?: readonly RelicId[];
   modifiers?: readonly Modifier[];
+  sprite?: SpriteAssetSpec;
+  portrait?: string;
+  icon?: string;
 }
 
 export interface MetaPerkDef {
@@ -259,6 +286,8 @@ export interface DayEventDef {
     ctx: { enemyGrid: SpatialHash<EnemyInstance>; spawnEnemy: SpawnEnemyFn }
   ) => boolean;
   onResolveOption?: (state: GameState, ev: DayEvent, optionId: string) => void;
+  sprite?: SpriteAssetSpec;
+  portrait?: string;
 }
 
 export interface PickupDef {
@@ -267,6 +296,8 @@ export interface PickupDef {
   spawnWeight: number;
   ringColor: string;
   onCollect: (state: GameState, pickup: Pickup, mods: readonly Modifier[]) => void;
+  sprite?: SpriteAssetSpec;
+  icon?: string;
 }
 
 export interface TurretConfig {
@@ -288,6 +319,9 @@ export interface BiomeDef {
   clusterSpread: number;
   palette: BiomePalette;
   unlockCost?: number;
+  groundTexture?: string;
+  outerTexture?: string;
+  obstacleSprites?: Partial<Record<ObstacleKind, SpriteAssetSpec>>;
 }
 
 export interface CampUpgradeDef {
@@ -304,6 +338,8 @@ export interface CampUpgradeDef {
   structureCountForLevel?: (level: number) => number;
   onPurchase?: (camp: CampState, newLevel: number) => void;
   onDusk?: (camp: CampState, level: number) => void;
+  icon?: string;
+  structureSprite?: SpriteAssetSpec;
 }
 
 export type RelicHooks = {
@@ -318,6 +354,7 @@ export interface RelicDef {
   unlockCost?: number;
   modifiers?: readonly Modifier[];
   hooks?: RelicHooks;
+  icon?: string;
 }
 
 export interface RegistrySnapshot {
@@ -818,6 +855,74 @@ export class ContentRegistry {
       if (ev.weight < 0) {
         errors.push(`DayEvent "${ev.id}" has negative weight`);
       }
+    }
+
+    // SpriteAssetSpec validation helper
+    const checkSprite = (label: string, spec: SpriteAssetSpec | undefined) => {
+      if (spec === undefined) return;
+      if (typeof spec === 'string') {
+        if (!spec.trim()) {
+          errors.push(`${label} has empty sprite src`);
+        }
+        return;
+      }
+      if (!spec.src || !spec.src.trim()) {
+        errors.push(`${label} has empty sprite src`);
+      }
+      if (
+        spec.scale !== undefined &&
+        (typeof spec.scale !== 'number' || !Number.isFinite(spec.scale) || spec.scale <= 0)
+      ) {
+        errors.push(`${label} has invalid sprite scale ${spec.scale}`);
+      }
+    };
+
+    for (const el of this.elements.values()) {
+      if (el.icon !== undefined) checkSprite(`Element "${el.id}".icon`, el.icon);
+    }
+    for (const sp of this.species.values()) {
+      if (sp.sprites) {
+        checkSprite(`Species "${sp.id}".sprites.stage1`, sp.sprites.stage1);
+        checkSprite(`Species "${sp.id}".sprites.stage2`, sp.sprites.stage2);
+        checkSprite(`Species "${sp.id}".sprites.stage3`, sp.sprites.stage3);
+        checkSprite(`Species "${sp.id}".sprites.stage3Alt`, sp.sprites.stage3Alt);
+        checkSprite(`Species "${sp.id}".sprites.icon`, sp.sprites.icon);
+        checkSprite(`Species "${sp.id}".sprites.portrait`, sp.sprites.portrait);
+      }
+    }
+    for (const en of this.enemies.values()) {
+      checkSprite(`Enemy "${en.id}".sprite`, en.sprite);
+      checkSprite(`Enemy "${en.id}".icon`, en.icon);
+      checkSprite(`Enemy "${en.id}".portrait`, en.portrait);
+    }
+    for (const b of this.biomes.values()) {
+      checkSprite(`Biome "${b.id}".groundTexture`, b.groundTexture);
+      checkSprite(`Biome "${b.id}".outerTexture`, b.outerTexture);
+      if (b.obstacleSprites) {
+        for (const [k, s] of Object.entries(b.obstacleSprites)) {
+          checkSprite(`Biome "${b.id}".obstacleSprites.${k}`, s);
+        }
+      }
+    }
+    for (const u of this.campUpgrades.values()) {
+      checkSprite(`CampUpgrade "${u.id}".icon`, u.icon);
+      checkSprite(`CampUpgrade "${u.id}".structureSprite`, u.structureSprite);
+    }
+    for (const r of this.relics.values()) {
+      checkSprite(`Relic "${r.id}".icon`, r.icon);
+    }
+    for (const ev of this.dayEvents.values()) {
+      checkSprite(`DayEvent "${ev.id}".sprite`, ev.sprite);
+      checkSprite(`DayEvent "${ev.id}".portrait`, ev.portrait);
+    }
+    for (const pk of this.pickups.values()) {
+      checkSprite(`Pickup "${pk.id}".sprite`, pk.sprite);
+      checkSprite(`Pickup "${pk.id}".icon`, pk.icon);
+    }
+    for (const tr of this.trainers.values()) {
+      checkSprite(`Trainer "${tr.id}".sprite`, tr.sprite);
+      checkSprite(`Trainer "${tr.id}".portrait`, tr.portrait);
+      checkSprite(`Trainer "${tr.id}".icon`, tr.icon);
     }
 
     return { ok: errors.length === 0, errors };

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "sprites": {
+    "trainers": {},
+    "companions": {},
+    "enemies": {},
+    "obstacles": {},
+    "campStructures": {},
+    "shrines": {},
+    "pickups": {},
+    "dayEvents": {}
+  },
+  "textures": {
+    "biomeGround": {},
+    "biomeOuter": {}
+  },
+  "icons": {
+    "elements": {},
+    "species": {},
+    "enemies": {},
+    "relics": {},
+    "campUpgrades": {},
+    "pickups": {},
+    "trainers": {}
+  },
+  "portraits": {
+    "trainers": {},
+    "species": {},
+    "enemies": {},
+    "dayEvents": {}
+  },
+  "ui": {},
+  "audio": {
+    "sfx": {},
+    "music": {}
+  }
+}

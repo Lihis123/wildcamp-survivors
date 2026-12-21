@@ -2,6 +2,7 @@ import { BIOME_PALETTES_LIVE, getAffixDef, getEnemyDef } from '../content/index'
 import { getElementMeta } from '../engine/elements';
 import { getStatusRenderHint } from '../engine/statuses';
 import type {
+  BiomeId,
   BiomePalette,
   CampState,
   CampStructure,
@@ -15,8 +16,10 @@ import type {
   Projectile,
   Shrine,
   SpawnPortal,
+  TrainerId,
   VisualEffect
 } from '../engine/types';
+import { assetManager, type AssetManager } from './assets';
 import { GROUND_TILT } from './projection';
 
 export type { BiomePalette };
@@ -124,8 +127,18 @@ export function drawObstacle25D(
   obs: Obstacle,
   zoom: number,
   palette: BiomePalette,
-  alpha = 1
+  alpha = 1,
+  biomeId?: BiomeId,
+  assets: AssetManager = assetManager
 ): void {
+  const obsSpec = assets.resolveObstacleSprite(biomeId, obs.kind);
+  if (
+    assets.drawSprite25D(ctx, obsSpec, sx, sy, obs.height * zoom * 1.12, obs.variant % 2 === 1, {
+      alpha
+    })
+  ) {
+    return;
+  }
   const r = obs.radius * zoom;
   const h = obs.height * zoom;
   ctx.save();
@@ -219,7 +232,8 @@ export function drawCampStructure25D(
   st: CampStructure,
   camp: CampState,
   zoom: number,
-  time: number
+  time: number,
+  assets: AssetManager = assetManager
 ): void {
   ctx.save();
   if (st.kind === 'campfire') {
@@ -278,15 +292,20 @@ export function drawCampStructure25D(
       ctx.fill();
     }
 
-    // Logs
-    ctx.strokeStyle = '#5c391e';
-    ctx.lineWidth = Math.max(3, 6 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(sx - 14 * zoom, sy - 4 * zoom);
-    ctx.lineTo(sx + 14 * zoom, sy + 6 * zoom);
-    ctx.moveTo(sx + 14 * zoom, sy - 4 * zoom);
-    ctx.lineTo(sx - 14 * zoom, sy + 6 * zoom);
-    ctx.stroke();
+    // Logs (or custom campfire sprite base)
+    const fireSpec = assets.resolveCampStructureSprite('campfire');
+    if (assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false)) {
+      // Keep dynamic flame rising above custom campfire base
+    } else {
+      ctx.strokeStyle = '#5c391e';
+      ctx.lineWidth = Math.max(3, 6 * zoom);
+      ctx.beginPath();
+      ctx.moveTo(sx - 14 * zoom, sy - 4 * zoom);
+      ctx.lineTo(sx + 14 * zoom, sy + 6 * zoom);
+      ctx.moveTo(sx + 14 * zoom, sy - 4 * zoom);
+      ctx.lineTo(sx - 14 * zoom, sy + 6 * zoom);
+      ctx.stroke();
+    }
 
     // Flickering multi-layer flame rising in +z (grows brighter with Hearth level)
     const hearthBonus = camp.upgrades.hearth * 5;
@@ -307,6 +326,10 @@ export function drawCampStructure25D(
     ctx.closePath();
     ctx.fill();
   } else if (st.kind === 'tent') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 4 * zoom, 66 * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const w = 68 * zoom;
     const h = 56 * zoom;
     // Side depth
@@ -338,6 +361,10 @@ export function drawCampStructure25D(
     ctx.closePath();
     ctx.fill();
   } else if (st.kind === 'crates') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('crates'), sx, sy, 42 * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const s = 26 * zoom;
     // Box front
     ctx.fillStyle = '#8c6137';
@@ -357,6 +384,10 @@ export function drawCampStructure25D(
     ctx.fillRect(sx + 8 * zoom, sy - s2 - s2 * 0.45, s2, s2 * 0.45);
     ctx.strokeRect(sx + 8 * zoom, sy - s2, s2, s2);
   } else if (st.kind === 'banner') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('banner'), sx, sy, st.height * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const h = st.height * zoom;
     ctx.strokeStyle = '#5c4128';
     ctx.lineWidth = Math.max(2, 4 * zoom);
@@ -377,6 +408,10 @@ export function drawCampStructure25D(
     ctx.lineWidth = Math.max(1, 1.4 * zoom);
     ctx.stroke();
   } else if (st.kind === 'lantern') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('lantern'), sx, sy, st.height * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const h = st.height * zoom;
     ctx.strokeStyle = '#473a32';
     ctx.lineWidth = Math.max(2, 3.5 * zoom);
@@ -404,6 +439,10 @@ export function drawCampStructure25D(
     ctx.arc(lx, ly, 4.8 * zoom, 0, Math.PI * 2);
     ctx.fill();
   } else if (st.kind === 'palisade') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('palisade'), sx, sy, (44 + camp.upgrades.palisade * 3) * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const lv = camp.upgrades.palisade;
     const postCount = 5;
     const span = 52 * zoom;
@@ -434,6 +473,10 @@ export function drawCampStructure25D(
       ctx.fillRect(sx - span * 0.54, sy - postH * 0.24, span * 1.08, 5 * zoom);
     }
   } else if (st.kind === 'watchtower') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, st.height * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const lv = camp.upgrades.watchtower;
     const h = st.height * zoom;
     const baseW = 30 * zoom;
@@ -501,6 +544,10 @@ export function drawCampStructure25D(
     ctx.arc(sx, deckY - 15 * zoom, 4 * zoom, 0, Math.PI * 2);
     ctx.fill();
   } else if (st.kind === 'totem') {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('totem'), sx, sy, st.height * zoom, false)) {
+      ctx.restore();
+      return;
+    }
     const lv = camp.upgrades.totem;
     const h = st.height * zoom;
     const w = 18 * zoom;
@@ -543,7 +590,8 @@ export function drawShrine25D(
   sy: number,
   shrine: Shrine,
   zoom: number,
-  time: number
+  time: number,
+  assets: AssetManager = assetManager
 ): void {
   const meta = getElementMeta(shrine.element);
   const ringR = (shrine.radius + 16) * zoom;
@@ -562,6 +610,21 @@ export function drawShrine25D(
     ctx.beginPath();
     ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, -Math.PI * 0.5, -Math.PI * 0.5 + shrine.progress * Math.PI * 2);
     ctx.stroke();
+  }
+
+  if (
+    assets.drawSprite25D(
+      ctx,
+      assets.resolveShrineSprite(shrine.element),
+      sx,
+      sy,
+      68 * zoom,
+      false,
+      { alpha: shrine.captured ? 0.65 : 1 }
+    )
+  ) {
+    ctx.restore();
+    return;
   }
 
   // Stone pedestal
@@ -597,9 +660,13 @@ export function drawPickup25D(
   sx: number,
   sy: number,
   p: Pickup,
-  zoom: number
+  zoom: number,
+  assets: AssetManager = assetManager
 ): void {
   const bob = Math.sin(p.bobPhase) * 4 * zoom;
+  if (assets.drawSprite25D(ctx, assets.resolvePickupSprite(p.kind), sx, sy + bob, 28 * zoom, false)) {
+    return;
+  }
   const y = sy - 14 * zoom + bob;
   ctx.save();
   if (p.kind === 'timber') {
@@ -707,7 +774,9 @@ export function drawPlayer25D(
   sx: number,
   sy: number,
   player: PlayerState,
-  zoom: number
+  zoom: number,
+  trainerId: TrainerId = 'ranger',
+  assets: AssetManager = assetManager
 ): void {
   const r = player.radius * zoom;
   const h = player.height * zoom;
@@ -723,40 +792,51 @@ export function drawPlayer25D(
     ctx.stroke();
     ctx.globalAlpha = 0.82;
   }
-  // Cloak / body upright trapezoid
-  ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#335f8c';
-  ctx.beginPath();
-  ctx.moveTo(sx - r * 0.95, sy);
-  ctx.lineTo(sx - r * 0.7, sy - h * 0.65);
-  ctx.lineTo(sx + r * 0.7, sy - h * 0.65);
-  ctx.lineTo(sx + r * 0.95, sy);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#121c29';
-  ctx.lineWidth = Math.max(1, 2 * zoom);
-  ctx.stroke();
+  const drewTrainer = assets.drawSprite25D(
+    ctx,
+    assets.resolveTrainerSprite(trainerId),
+    sx,
+    sy,
+    h * 1.25,
+    flip < 0,
+    { hitFlash: player.hitFlash > 0 }
+  );
+  if (!drewTrainer) {
+    // Cloak / body upright trapezoid
+    ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#335f8c';
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.95, sy);
+    ctx.lineTo(sx - r * 0.7, sy - h * 0.65);
+    ctx.lineTo(sx + r * 0.7, sy - h * 0.65);
+    ctx.lineTo(sx + r * 0.95, sy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#121c29';
+    ctx.lineWidth = Math.max(1, 2 * zoom);
+    ctx.stroke();
 
-  // Head
-  const headY = sy - h * 0.82;
-  ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#f2d0b1';
-  ctx.beginPath();
-  ctx.arc(sx, headY, r * 0.72, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+    // Head
+    const headY = sy - h * 0.82;
+    ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#f2d0b1';
+    ctx.beginPath();
+    ctx.arc(sx, headY, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  // Trainer cap + visor
-  ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#d64545';
-  ctx.beginPath();
-  ctx.arc(sx, headY - r * 0.12, r * 0.78, Math.PI, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillRect(sx + (flip > 0 ? 0 : -r * 1.1), headY - r * 0.2, r * 1.1, r * 0.26);
+    // Trainer cap + visor
+    ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#d64545';
+    ctx.beginPath();
+    ctx.arc(sx, headY - r * 0.12, r * 0.78, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(sx + (flip > 0 ? 0 : -r * 1.1), headY - r * 0.2, r * 1.1, r * 0.26);
 
-  // Eye dot
-  ctx.fillStyle = '#141820';
-  ctx.beginPath();
-  ctx.arc(sx + flip * r * 0.28, headY + r * 0.08, Math.max(1.5, 2 * zoom), 0, Math.PI * 2);
-  ctx.fill();
+    // Eye dot
+    ctx.fillStyle = '#141820';
+    ctx.beginPath();
+    ctx.arc(sx + flip * r * 0.28, headY + r * 0.08, Math.max(1.5, 2 * zoom), 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (player.hp < player.maxHp) {
     drawMicroHpBar(ctx, sx, sy - h - 8 * zoom, 36, player.hp / player.maxHp, '#5be382', zoom);
@@ -771,7 +851,8 @@ export function drawCompanion25D(
   comp: CompanionInstance,
   zoom: number,
   time: number,
-  colorBlindGlyphs = false
+  colorBlindGlyphs = false,
+  assets: AssetManager = assetManager
 ): void {
   const meta = getElementMeta(comp.element);
   const r = comp.radius * zoom;
@@ -815,46 +896,61 @@ export function drawCompanion25D(
     }
   }
 
-  const bodyFill = comp.hitFlash > 0 ? '#ffffff' : meta.color;
-  ctx.fillStyle = bodyFill;
-  ctx.strokeStyle = meta.dark;
-  ctx.lineWidth = Math.max(1.2, 2 * zoom);
+  const drewComp = assets.drawSprite25D(
+    ctx,
+    assets.resolveCompanionSprite(comp.speciesId, comp.stage, comp.evolutionBranch),
+    sx,
+    sy,
+    h * 1.32,
+    flip < 0,
+    {
+      scaleX: pulse,
+      scaleY: pulse,
+      hitFlash: comp.hitFlash > 0
+    }
+  );
+  if (!drewComp) {
+    const bodyFill = comp.hitFlash > 0 ? '#ffffff' : meta.color;
+    ctx.fillStyle = bodyFill;
+    ctx.strokeStyle = meta.dark;
+    ctx.lineWidth = Math.max(1.2, 2 * zoom);
 
-  // Ears / horns silhouette scaling with evolution stage
-  const earScale = comp.stage === 3 ? 1.35 : comp.stage === 2 ? 1.15 : 0.88;
-  ctx.beginPath();
-  ctx.moveTo(sx - r * 0.6, sy - h * 0.65);
-  ctx.lineTo(sx - r * 0.9 * earScale, sy - h * (0.98 + comp.stage * 0.08));
-  ctx.lineTo(sx - r * 0.15, sy - h * 0.85);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+    // Ears / horns silhouette scaling with evolution stage
+    const earScale = comp.stage === 3 ? 1.35 : comp.stage === 2 ? 1.15 : 0.88;
+    ctx.beginPath();
+    ctx.moveTo(sx - r * 0.6, sy - h * 0.65);
+    ctx.lineTo(sx - r * 0.9 * earScale, sy - h * (0.98 + comp.stage * 0.08));
+    ctx.lineTo(sx - r * 0.15, sy - h * 0.85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.beginPath();
-  ctx.moveTo(sx + r * 0.6, sy - h * 0.65);
-  ctx.lineTo(sx + r * 0.9 * earScale, sy - h * (0.98 + comp.stage * 0.08));
-  ctx.lineTo(sx + r * 0.15, sy - h * 0.85);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx + r * 0.6, sy - h * 0.65);
+    ctx.lineTo(sx + r * 0.9 * earScale, sy - h * (0.98 + comp.stage * 0.08));
+    ctx.lineTo(sx + r * 0.15, sy - h * 0.85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Main upright body capsule
-  ctx.beginPath();
-  ctx.ellipse(sx, sy - h * 0.45, r * pulse, h * 0.5 * pulse, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+    // Main upright body capsule
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - h * 0.45, r * pulse, h * 0.5 * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  // Belly highlight for 2.5D volume
-  ctx.fillStyle = comp.hitFlash > 0 ? '#ffffff' : meta.light;
-  ctx.beginPath();
-  ctx.ellipse(sx - flip * r * 0.1, sy - h * 0.4, r * 0.52, h * 0.28, 0, 0, Math.PI * 2);
-  ctx.fill();
+    // Belly highlight for 2.5D volume
+    ctx.fillStyle = comp.hitFlash > 0 ? '#ffffff' : meta.light;
+    ctx.beginPath();
+    ctx.ellipse(sx - flip * r * 0.1, sy - h * 0.4, r * 0.52, h * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Eyes
-  ctx.fillStyle = comp.fainted ? '#2b2b2b' : '#11161f';
-  ctx.beginPath();
-  ctx.arc(sx + flip * r * 0.25, sy - h * 0.58, Math.max(1.6, 2.3 * zoom), 0, Math.PI * 2);
-  ctx.fill();
+    // Eyes
+    ctx.fillStyle = comp.fainted ? '#2b2b2b' : '#11161f';
+    ctx.beginPath();
+    ctx.arc(sx + flip * r * 0.25, sy - h * 0.58, Math.max(1.6, 2.3 * zoom), 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Level stars above head
   const starY = sy - h - (comp.stage === 3 ? 18 : 13) * zoom;
@@ -885,7 +981,8 @@ export function drawEnemy25D(
   sy: number,
   e: EnemyInstance,
   zoom: number,
-  colorBlindGlyphs = false
+  colorBlindGlyphs = false,
+  assets: AssetManager = assetManager
 ): void {
   const meta = getElementMeta(e.element);
   const def = getEnemyDef(e.archetype);
@@ -895,77 +992,100 @@ export function drawEnemy25D(
   const flip = Math.cos(e.facing) < -0.15 ? -1 : 1;
 
   ctx.save();
-  const baseFill =
-    e.hitFlash > 0 ? '#ffffff' : (statusHint.tintColor ?? meta.dark);
-
-  ctx.fillStyle = baseFill;
-  ctx.strokeStyle = e.attackWindupTimer > 0 ? '#ffd166' : meta.color;
-  ctx.lineWidth = Math.max(1.2, (e.isBoss ? 3 : e.attackWindupTimer > 0 ? 2.6 : 1.8) * zoom);
-
-  if (def.visual.shape === 'wedge') {
-    // Low spiky wedge silhouette
-    ctx.beginPath();
-    ctx.moveTo(sx - r, sy);
-    ctx.lineTo(sx, sy - h);
-    ctx.lineTo(sx + r, sy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (def.visual.shape === 'brute') {
-    // Bulky extruded torso + shoulder horns
-    ctx.fillRect(sx - r * 0.85, sy - h, r * 1.7, h);
-    ctx.strokeRect(sx - r * 0.85, sy - h, r * 1.7, h);
-    ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : meta.color;
-    ctx.beginPath();
-    ctx.ellipse(sx, sy - h, r * 0.9, r * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (def.visual.crown) {
-      // Crown spikes
-      ctx.fillStyle = '#ffe066';
-      for (let k = -1; k <= 1; k++) {
-        ctx.beginPath();
-        ctx.moveTo(sx + k * r * 0.45 - 6 * zoom, sy - h - 4 * zoom);
-        ctx.lineTo(sx + k * r * 0.45, sy - h - 22 * zoom);
-        ctx.lineTo(sx + k * r * 0.45 + 6 * zoom, sy - h - 4 * zoom);
-        ctx.closePath();
-        ctx.fill();
-      }
+  const drewEnemy = assets.drawSprite25D(
+    ctx,
+    assets.resolveEnemySprite(e.archetype),
+    sx,
+    sy,
+    h * (e.isBoss ? 1.2 : 1.28),
+    flip < 0,
+    {
+      hitFlash: e.hitFlash > 0,
+      tintColor: statusHint.tintColor
     }
-  } else if (def.visual.shape === 'sac') {
-    // Bulbous glowing sac
+  );
+
+  if (drewEnemy && e.attackWindupTimer > 0) {
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = Math.max(2, 3 * zoom);
     ctx.beginPath();
-    ctx.ellipse(sx, sy - h * 0.52, r * 0.95, h * 0.52, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.ellipse(sx, sy, r * 1.15, r * 1.15 * GROUND_TILT, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = meta.light;
-    ctx.beginPath();
-    ctx.arc(sx, sy - h * 0.52, r * 0.42, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // Horned upright silhouette
-    ctx.beginPath();
-    ctx.roundRect(sx - r * 0.78, sy - h, r * 1.56, h, r * 0.45);
-    ctx.fill();
-    ctx.stroke();
-    // Horns
-    ctx.fillStyle = '#d8d4c8';
-    ctx.beginPath();
-    ctx.moveTo(sx - r * 0.55, sy - h + 4 * zoom);
-    ctx.lineTo(sx - r * 0.95, sy - h - 10 * zoom);
-    ctx.lineTo(sx - r * 0.25, sy - h + 2 * zoom);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(sx + r * 0.55, sy - h + 4 * zoom);
-    ctx.lineTo(sx + r * 0.95, sy - h - 10 * zoom);
-    ctx.lineTo(sx + r * 0.25, sy - h + 2 * zoom);
-    ctx.fill();
   }
 
-  // Angry eyes
-  ctx.fillStyle = statusHint.eyeColor ?? '#ffecec';
-  ctx.beginPath();
-  ctx.arc(sx + flip * r * 0.28, sy - h * 0.62, Math.max(1.5, (e.isBoss ? 4.2 : 2.3) * zoom), 0, Math.PI * 2);
-  ctx.fill();
+  if (!drewEnemy) {
+    const baseFill =
+      e.hitFlash > 0 ? '#ffffff' : (statusHint.tintColor ?? meta.dark);
+
+    ctx.fillStyle = baseFill;
+    ctx.strokeStyle = e.attackWindupTimer > 0 ? '#ffd166' : meta.color;
+    ctx.lineWidth = Math.max(1.2, (e.isBoss ? 3 : e.attackWindupTimer > 0 ? 2.6 : 1.8) * zoom);
+
+    if (def.visual.shape === 'wedge') {
+      // Low spiky wedge silhouette
+      ctx.beginPath();
+      ctx.moveTo(sx - r, sy);
+      ctx.lineTo(sx, sy - h);
+      ctx.lineTo(sx + r, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (def.visual.shape === 'brute') {
+      // Bulky extruded torso + shoulder horns
+      ctx.fillRect(sx - r * 0.85, sy - h, r * 1.7, h);
+      ctx.strokeRect(sx - r * 0.85, sy - h, r * 1.7, h);
+      ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : meta.color;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - h, r * 0.9, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (def.visual.crown) {
+        // Crown spikes
+        ctx.fillStyle = '#ffe066';
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(sx + k * r * 0.45 - 6 * zoom, sy - h - 4 * zoom);
+          ctx.lineTo(sx + k * r * 0.45, sy - h - 22 * zoom);
+          ctx.lineTo(sx + k * r * 0.45 + 6 * zoom, sy - h - 4 * zoom);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    } else if (def.visual.shape === 'sac') {
+      // Bulbous glowing sac
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - h * 0.52, r * 0.95, h * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = meta.light;
+      ctx.beginPath();
+      ctx.arc(sx, sy - h * 0.52, r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Horned upright silhouette
+      ctx.beginPath();
+      ctx.roundRect(sx - r * 0.78, sy - h, r * 1.56, h, r * 0.45);
+      ctx.fill();
+      ctx.stroke();
+      // Horns
+      ctx.fillStyle = '#d8d4c8';
+      ctx.beginPath();
+      ctx.moveTo(sx - r * 0.55, sy - h + 4 * zoom);
+      ctx.lineTo(sx - r * 0.95, sy - h - 10 * zoom);
+      ctx.lineTo(sx - r * 0.25, sy - h + 2 * zoom);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(sx + r * 0.55, sy - h + 4 * zoom);
+      ctx.lineTo(sx + r * 0.95, sy - h - 10 * zoom);
+      ctx.lineTo(sx + r * 0.25, sy - h + 2 * zoom);
+      ctx.fill();
+    }
+
+    // Angry eyes
+    ctx.fillStyle = statusHint.eyeColor ?? '#ffecec';
+    ctx.beginPath();
+    ctx.arc(sx + flip * r * 0.28, sy - h * 0.62, Math.max(1.5, (e.isBoss ? 4.2 : 2.3) * zoom), 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (e.hp < e.maxHp && !e.isBoss) {
     drawMicroHpBar(ctx, sx, sy - h - 6 * zoom, 28, e.hp / e.maxHp, '#ff6e6e', zoom);
@@ -1006,7 +1126,8 @@ export function drawDayEvent25D(
   sy: number,
   ev: DayEvent,
   zoom: number,
-  time: number
+  time: number,
+  assets: AssetManager = assetManager
 ): void {
   if (ev.resolved) return;
   const color =
@@ -1026,6 +1147,11 @@ export function drawDayEvent25D(
   ctx.ellipse(sx, sy, ev.radius * pulse * zoom, ev.radius * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  if (assets.drawSprite25D(ctx, assets.resolveDayEventSprite(ev.kind), sx, sy, 56 * zoom, false)) {
+    ctx.restore();
+    return;
+  }
 
   const bob = Math.sin(time * 3.2) * 4 * zoom;
   ctx.fillStyle = color;

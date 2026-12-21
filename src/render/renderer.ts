@@ -13,6 +13,7 @@ import type {
   Projectile,
   Shrine
 } from '../engine/types';
+import { assetManager, type AssetManager } from './assets';
 import {
   GROUND_TILT,
   createCamera,
@@ -78,6 +79,7 @@ export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   readonly camera: Camera;
   readonly viewport: Viewport;
+  readonly assets: AssetManager;
   private lightCanvas: HTMLCanvasElement;
   private lightCtx: CanvasRenderingContext2D;
   private lightSpriteCanvas: HTMLCanvasElement;
@@ -85,8 +87,9 @@ export class Renderer {
   private activeQueue: DrawCommand[] = [];
   private drawQueueCount = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, assets: AssetManager = assetManager) {
     this.canvas = canvas;
+    this.assets = assets;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Could not acquire 2D canvas context.');
@@ -159,18 +162,44 @@ export class Renderer {
     const zoom = cam.zoom;
     const palette = getBiomeDef(state.map.biome).palette;
 
-    // 1. Background fill & world ground ellipse
-    ctx.fillStyle = palette.outer;
-    ctx.fillRect(0, 0, vp.width, vp.height);
-
+    // 1. Background fill & world ground ellipse (supports optional seamless biome tile patterns)
     const center = worldToScreen(0, 0, 0, cam, vp);
+    const outerPat = this.assets.getPattern(ctx, this.assets.resolveBiomeOuterTexture(state.map.biome));
+    if (outerPat) {
+      ctx.save();
+      ctx.fillStyle = outerPat;
+      ctx.translate(center.x, center.y);
+      ctx.scale(zoom, zoom * GROUND_TILT);
+      const halfW = vp.width / zoom + Math.abs(center.x) / zoom + 512;
+      const halfH = vp.height / (zoom * GROUND_TILT) + Math.abs(center.y) / (zoom * GROUND_TILT) + 512;
+      ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = palette.outer;
+      ctx.fillRect(0, 0, vp.width, vp.height);
+    }
+
     const wrx = state.map.worldRadius * zoom;
     const wry = wrx * GROUND_TILT;
 
-    ctx.fillStyle = palette.base;
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const groundPat = this.assets.getPattern(ctx, this.assets.resolveBiomeGroundTexture(state.map.biome));
+    if (groundPat) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(center.x, center.y);
+      ctx.scale(zoom, zoom * GROUND_TILT);
+      ctx.fillStyle = groundPat;
+      const wr = state.map.worldRadius;
+      ctx.fillRect(-wr, -wr, wr * 2, wr * 2);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = palette.base;
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Organic ground patches
     for (const gp of state.map.groundPatches) {
@@ -463,19 +492,38 @@ export class Renderer {
       const cmd = active[i];
       switch (cmd.kind) {
         case 'obstacle':
-          drawObstacle25D(ctx, cmd.sx, cmd.sy, cmd.ref as Obstacle, zoom, palette, cmd.alpha);
+          drawObstacle25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as Obstacle,
+            zoom,
+            palette,
+            cmd.alpha,
+            state.map.biome,
+            this.assets
+          );
           break;
         case 'structure':
-          drawCampStructure25D(ctx, cmd.sx, cmd.sy, cmd.ref as CampStructure, state.camp, zoom, state.time);
+          drawCampStructure25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as CampStructure,
+            state.camp,
+            zoom,
+            state.time,
+            this.assets
+          );
           break;
         case 'shrine':
-          drawShrine25D(ctx, cmd.sx, cmd.sy, cmd.ref as Shrine, zoom, state.time);
+          drawShrine25D(ctx, cmd.sx, cmd.sy, cmd.ref as Shrine, zoom, state.time, this.assets);
           break;
         case 'dayEvent':
-          drawDayEvent25D(ctx, cmd.sx, cmd.sy, cmd.ref as DayEvent, zoom, state.time);
+          drawDayEvent25D(ctx, cmd.sx, cmd.sy, cmd.ref as DayEvent, zoom, state.time, this.assets);
           break;
         case 'pickup':
-          drawPickup25D(ctx, cmd.sx, cmd.sy, cmd.ref as Pickup, zoom);
+          drawPickup25D(ctx, cmd.sx, cmd.sy, cmd.ref as Pickup, zoom, this.assets);
           break;
         case 'rallyFlag':
           ctx.save();
@@ -495,13 +543,30 @@ export class Renderer {
           ctx.restore();
           break;
         case 'player':
-          drawPlayer25D(ctx, cmd.sx, cmd.sy, state.player, zoom);
+          drawPlayer25D(ctx, cmd.sx, cmd.sy, state.player, zoom, state.trainerId, this.assets);
           break;
         case 'companion':
-          drawCompanion25D(ctx, cmd.sx, cmd.sy, cmd.ref as CompanionInstance, zoom, state.time, colorBlindGlyphs);
+          drawCompanion25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as CompanionInstance,
+            zoom,
+            state.time,
+            colorBlindGlyphs,
+            this.assets
+          );
           break;
         case 'enemy':
-          drawEnemy25D(ctx, cmd.sx, cmd.sy, cmd.ref as EnemyInstance, zoom, colorBlindGlyphs);
+          drawEnemy25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as EnemyInstance,
+            zoom,
+            colorBlindGlyphs,
+            this.assets
+          );
           break;
         case 'projectile':
           drawProjectile(ctx, cmd.sx, cmd.sy, cmd.ref as Projectile, zoom);

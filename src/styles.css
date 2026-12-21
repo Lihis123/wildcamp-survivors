@@ -1383,3 +1383,37 @@ body.reduced-motion *::after {
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
 }
+
+/* AssetGen external asset thumbnails (rendered only when manifest/registry defines them) */
+.title-logo {
+  display: block;
+  max-inline-size: min(100%, 26rem);
+  max-block-size: 7rem;
+  object-fit: contain;
+  margin-block-end: 0.25rem;
+}
+
+.card-art {
+  inline-size: 100%;
+  block-size: 6rem;
+  object-fit: contain;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  padding: 0.25rem;
+}
+
+.relic-icon,
+.camp-icon {
+  inline-size: 2rem;
+  block-size: 2rem;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.party-avatar {
+  inline-size: 1.4rem;
+  block-size: 1.4rem;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
