@@ -1,3 +1,4 @@
+import { getAlivePlayers } from '../coop';
 import type { EnemyInstance, StatusSpec } from '../types';
 import { dealDamageToEnemy } from './combat';
 import type { SimulationSystem } from './types';
@@ -22,8 +23,10 @@ export const zoneSystem: SimulationSystem = {
       z.tickTimer = z.tickInterval > 0 ? z.tickInterval : 0.5;
 
       if (z.kind === 'heal') {
-        if (Math.hypot(state.player.x - z.x, state.player.y - z.y) <= z.radius + state.player.radius) {
-          state.player.hp = Math.min(state.player.maxHp, state.player.hp + z.power);
+        for (const pl of getAlivePlayers(state)) {
+          if (Math.hypot(pl.x - z.x, pl.y - z.y) <= z.radius + pl.radius) {
+            pl.hp = Math.min(pl.maxHp, pl.hp + z.power);
+          }
         }
         for (const comp of state.companions) {
           if (comp.fainted) continue;

@@ -417,6 +417,10 @@ export interface CampState {
 }
 
 export interface PlayerState {
+  id?: string;
+  name?: string;
+  trainerId?: TrainerId;
+  color?: string;
   x: number;
   y: number;
   z: number;
@@ -437,10 +441,23 @@ export interface PlayerState {
   dashDirX: number;
   dashDirY: number;
   statuses: StatusInstance[];
+  downed?: boolean;
+  reviveProgress?: number;
+  connected?: boolean;
+  rallyPoint?: Vec2 | null;
+  focusTargetId?: string | null;
+  burstCharge?: number;
+  burstMax?: number;
+  draftCards?: DraftCard[];
+  draftRelics?: RelicId[];
+  draftRerollsUsed?: number;
+  banishedSpeciesIds?: string[];
+  draftReady?: boolean;
 }
 
 export interface CompanionInstance {
   id: string;
+  ownerId?: string;
   speciesId: string;
   element: ElementType;
   role: CompanionRole;
@@ -752,6 +769,11 @@ export interface GameState {
   endlessMode: boolean;
   victoryReached: boolean;
   isDailyRun: boolean;
+  coopMode?: boolean;
+  players?: PlayerState[];
+  localPlayerId?: string;
+  activeDayEventOwnerId?: string | null;
+  startNightVotes?: string[];
   unlockedSpeciesIds?: string[];
   unlockedRelicIds?: RelicId[];
   unlockedBiomeIds?: BiomeId[];

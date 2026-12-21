@@ -1,4 +1,5 @@
 import { computeCompanionStats, getSpeciesById } from '../companions';
+import { getAlivePlayers, getAllPlayers, getPlayerById } from '../coop';
 import { getElementMultiplier } from '../elements';
 import { emitGameEvent } from '../events';
 import { computeStat } from '../modifiers';
@@ -7,7 +8,7 @@ import {
   isActionPrevented,
   tickStatuses
 } from '../statuses';
-import type { EnemyInstance, GameState, Pickup, Vec2 } from '../types';
+import type { CompanionInstance, EnemyInstance, GameState, Pickup, PlayerState, Vec2 } from '../types';
 import { applyObstacleAvoidance, resolveCircleCollisions } from './collision';
 import { addFloatingText, executeCompanionAttack } from './combat';
 import type { SimulationSystem } from './types';
@@ -15,9 +16,26 @@ import type { SimulationSystem } from './types';
 export const COMPANION_PICKUP_ANCHOR_RADIUS = 240;
 export const COMPANION_PICKUP_SELF_RADIUS = 135;
 
+function getCompanionOwner(state: GameState, comp: CompanionInstance): PlayerState {
+  if (state.coopMode && comp.ownerId) {
+    return getPlayerById(state, comp.ownerId) ?? state.player;
+  }
+  return state.player;
+}
+
+function getCompanionAnchor(state: GameState, comp: CompanionInstance): { anchor: Vec2; hasRally: boolean } {
+  const owner = getCompanionOwner(state, comp);
+  if (state.coopMode) {
+    if (owner.rallyPoint) return { anchor: owner.rallyPoint, hasRally: true };
+    return { anchor: { x: owner.x, y: owner.y }, hasRally: false };
+  }
+  if (state.rallyPoint) return { anchor: state.rallyPoint, hasRally: true };
+  return { anchor: { x: state.player.x, y: state.player.y }, hasRally: false };
+}
+
 function assignCompanionPickupTargets(
   state: GameState,
-  anchor: Vec2,
+  anchors: Vec2[],
   combatTargets: (EnemyInstance | null)[]
 ): (Pickup | null)[] {
   const activeCount = state.companions.length;
@@ -33,6 +51,7 @@ function assignCompanionPickupTargets(
   for (let i = 0; i < activeCount; i++) {
     const comp = state.companions[i];
     if (comp.fainted || combatTargets[i] !== null) continue;
+    const anchor = anchors[i];
     for (let j = 0; j < state.map.pickups.length; j++) {
       const p = state.map.pickups[j];
       if (p.collected) continue;
@@ -61,23 +80,42 @@ export const companionSystem: SimulationSystem = {
   run(state, ctx) {
     const { dt, mods, enemyGrid } = ctx;
     const activeCount = state.companions.length;
-    const anchor: Vec2 = state.rallyPoint ?? { x: state.player.x, y: state.player.y };
     const reviveRate = Math.max(0.1, computeStat(1, 'reviveSpeed', mods));
+    const alivePlayers = getAlivePlayers(state);
 
-    // Clear stale focus target if dead or missing
+    // Clear stale focus targets if dead or missing
     if (state.focusTargetId) {
       const aliveFocus = state.enemies.some((e) => e.id === state.focusTargetId && e.hp > 0);
       if (!aliveFocus) state.focusTargetId = null;
     }
+    if (state.coopMode) {
+      for (const pl of getAllPlayers(state)) {
+        if (pl.focusTargetId) {
+          const aliveFocus = state.enemies.some((e) => e.id === pl.focusTargetId && e.hp > 0);
+          if (!aliveFocus) pl.focusTargetId = null;
+        }
+      }
+    }
+
+    const anchors: Vec2[] = new Array(activeCount);
+    const hasRallyFlags: boolean[] = new Array(activeCount);
+    for (let i = 0; i < activeCount; i++) {
+      const info = getCompanionAnchor(state, state.companions[i]);
+      anchors[i] = info.anchor;
+      hasRallyFlags[i] = info.hasRally;
+    }
 
     const combatTargets: (EnemyInstance | null)[] = new Array(activeCount).fill(null);
     if ((state.phase === 'NIGHT' || state.phase === 'DAY') && state.enemies.length > 0) {
-      const engageRadius = state.rallyPoint ? 340 : 410;
-      const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
       const packBuf: EnemyInstance[] = [];
       for (let i = 0; i < activeCount; i++) {
         const comp = state.companions[i];
         if (comp.fainted) continue;
+        const anchor = anchors[i];
+        const engageRadius = hasRallyFlags[i] ? 340 : 410;
+        const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
+        const owner = getCompanionOwner(state, comp);
+        const focusId = state.coopMode ? owner.focusTargetId : state.focusTargetId;
         let bestScore = Infinity;
         let bestTarget: EnemyInstance | null = null;
         for (const e of nearby) {
@@ -88,7 +126,7 @@ export const companionSystem: SimulationSystem = {
           const typeBias = mult > 1.1 ? 0.72 : mult < 0.9 ? 1.25 : 1.0;
           const dCamp = Math.hypot(e.x, e.y);
           const campUrgency = dCamp < 240 ? 0.78 : 1.0;
-          const focusBias = state.focusTargetId === e.id ? 0.1 : 1.0;
+          const focusBias = focusId === e.id ? 0.1 : 1.0;
           let packBias = 1.0;
           if (comp.role === 'aoe') {
             const pack = enemyGrid.queryRadius(e.x, e.y, 90, packBuf);
@@ -110,7 +148,17 @@ export const companionSystem: SimulationSystem = {
       }
     }
 
-    const pickupTargets = assignCompanionPickupTargets(state, anchor, combatTargets);
+    const pickupTargets = assignCompanionPickupTargets(state, anchors, combatTargets);
+
+    // Count companions per owner for tidy formation slots
+    const ownerSlotIndex = new Array<number>(activeCount).fill(0);
+    const ownerSlotCount = new Map<string, number>();
+    for (let i = 0; i < activeCount; i++) {
+      const key = state.coopMode ? (state.companions[i].ownerId ?? 'solo') : 'solo';
+      const idx = ownerSlotCount.get(key) ?? 0;
+      ownerSlotIndex[i] = idx;
+      ownerSlotCount.set(key, idx + 1);
+    }
 
     for (let i = 0; i < activeCount; i++) {
       const comp = state.companions[i];
@@ -129,7 +177,8 @@ export const companionSystem: SimulationSystem = {
 
       if (comp.fainted) {
         if (comp.statuses.length > 0) comp.statuses.length = 0;
-        if (Math.hypot(state.player.x - comp.x, state.player.y - comp.y) < 64) {
+        const reviverNear = alivePlayers.some((pl) => Math.hypot(pl.x - comp.x, pl.y - comp.y) < 64);
+        if (reviverNear) {
           comp.reviveTimer += dt * reviveRate;
           if (comp.reviveTimer >= 1.8) {
             comp.fainted = false;
@@ -172,10 +221,12 @@ export const companionSystem: SimulationSystem = {
         continue;
       }
 
-      const slotAngle = (i / Math.max(1, activeCount)) * Math.PI * 2 + 0.6;
-      const slotDist = state.rallyPoint ? 44 : 58;
-      const homeX = anchor.x + Math.cos(slotAngle) * slotDist;
-      const homeY = anchor.y + Math.sin(slotAngle) * slotDist;
+      const ownerKey = state.coopMode ? (comp.ownerId ?? 'solo') : 'solo';
+      const groupCount = ownerSlotCount.get(ownerKey) ?? 1;
+      const slotAngle = (ownerSlotIndex[i] / Math.max(1, groupCount)) * Math.PI * 2 + 0.6;
+      const slotDist = hasRallyFlags[i] ? 44 : 58;
+      const homeX = anchors[i].x + Math.cos(slotAngle) * slotDist;
+      const homeY = anchors[i].y + Math.sin(slotAngle) * slotDist;
 
       const target = combatTargets[i];
       const pickupTarget = pickupTargets[i];

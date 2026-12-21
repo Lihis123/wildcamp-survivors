@@ -3,6 +3,7 @@ import type { EnemyInstance, GamePhase, GameState, InputState, Modifier } from '
 
 export interface SimulationStepContext {
   input: InputState;
+  inputsByPlayer?: Record<string, InputState>;
   dt: number;
   mods: Modifier[];
   enemyGrid: SpatialHash<EnemyInstance>;

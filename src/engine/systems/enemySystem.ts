@@ -6,6 +6,7 @@ import {
   type SpawnEnemyFn
 } from '../../content/index';
 import { getSpeciesById } from '../companions';
+import { getAlivePlayers, getAllPlayers, getPlayerById, grantBurstToPlayers } from '../coop';
 import { getElementMeta } from '../elements';
 import { createEnemyInstance } from '../enemies';
 import { emitGameEvent } from '../events';
@@ -41,7 +42,8 @@ const spawnEnemyHelper: SpawnEnemyFn = (s, archetype, element, x, y, affixes = [
     x,
     y,
     affixes,
-    s.heatLevel
+    s.heatLevel,
+    getAllPlayers(s).length
   );
   s.enemies.push(minion);
   return minion;
@@ -92,19 +94,19 @@ function resolveWindupAttack(
     addShake(state, e.isBoss ? 7 : 4.5, 0.2);
 
     let totalDealt = 0;
-    const playerDist = Math.hypot(state.player.x - ox, state.player.y - oy);
-    if (state.player.hp > 0) {
-      if (playerDist <= r + state.player.radius) {
-        const pre = state.player.hp;
-        applyDamageToPlayer(state, e.damage, e.element, e.id, def.attackStatus);
-        totalDealt += Math.max(0, pre - state.player.hp);
-      } else if (targetKind === 'player') {
+    for (const pl of getAlivePlayers(state)) {
+      const playerDist = Math.hypot(pl.x - ox, pl.y - oy);
+      if (playerDist <= r + pl.radius) {
+        const pre = pl.hp;
+        applyDamageToPlayer(state, e.damage, e.element, e.id, def.attackStatus, pl);
+        totalDealt += Math.max(0, pre - pl.hp);
+      } else if (targetKind === 'player' && (pl.id ?? 'player') === (targetId ?? 'player')) {
         addFloatingText(
           state,
           'DODGED!',
-          state.player.x,
-          state.player.y,
-          state.player.height + 20,
+          pl.x,
+          pl.y,
+          pl.height + 20,
           '#8fd2ff',
           0.95,
           0.65,
@@ -179,19 +181,20 @@ function resolveWindupAttack(
   // Single-target melee attack (dodgeable by moving/dashing out before windup finishes)
   const hitPad = 16;
   if (targetKind === 'player') {
-    if (state.player.hp <= 0) return;
-    const d = Math.hypot(state.player.x - e.x, state.player.y - e.y);
-    if (d <= e.attackRange + state.player.radius + hitPad) {
-      const pre = state.player.hp;
-      applyDamageToPlayer(state, e.damage, e.element, e.id, def.attackStatus);
-      notifyAffixDamageDealt(state, e, Math.max(0, pre - state.player.hp));
+    const targetPlayer = (targetId && targetId !== 'player' ? getPlayerById(state, targetId) : state.player) ?? state.player;
+    if (targetPlayer.downed || targetPlayer.hp <= 0) return;
+    const d = Math.hypot(targetPlayer.x - e.x, targetPlayer.y - e.y);
+    if (d <= e.attackRange + targetPlayer.radius + hitPad) {
+      const pre = targetPlayer.hp;
+      applyDamageToPlayer(state, e.damage, e.element, e.id, def.attackStatus, targetPlayer);
+      notifyAffixDamageDealt(state, e, Math.max(0, pre - targetPlayer.hp));
     } else {
       addFloatingText(
         state,
         'DODGED!',
-        state.player.x,
-        state.player.y,
-        state.player.height + 20,
+        targetPlayer.x,
+        targetPlayer.y,
+        targetPlayer.height + 20,
         '#8fd2ff',
         0.95,
         0.65,
@@ -335,6 +338,7 @@ export const enemySystem: SimulationSystem = {
       let targetY = state.camp.y;
       let targetRadius = state.camp.radius;
       let targetComp: CompanionInstance | null = null;
+      let targetPlayerId: string | null = null;
 
       const tauntRange = def.targetPriority === 'camp_only' ? 115 : 185;
       let bestTauntDist = tauntRange;
@@ -352,14 +356,17 @@ export const enemySystem: SimulationSystem = {
       }
 
       if (!targetComp && def.targetPriority !== 'camp_only' && def.aggroRadius > 0) {
-        const dPlayer = Math.hypot(state.player.x - e.x, state.player.y - e.y);
         let bestDist = def.aggroRadius;
-        if (dPlayer < bestDist && state.player.hp > 0) {
-          bestDist = dPlayer;
-          targetKind = 'player';
-          targetX = state.player.x;
-          targetY = state.player.y;
-          targetRadius = state.player.radius;
+        for (const pl of getAlivePlayers(state)) {
+          const dPlayer = Math.hypot(pl.x - e.x, pl.y - e.y);
+          if (dPlayer < bestDist) {
+            bestDist = dPlayer;
+            targetKind = 'player';
+            targetX = pl.x;
+            targetY = pl.y;
+            targetRadius = pl.radius;
+            targetPlayerId = pl.id ?? 'player';
+          }
         }
         for (const comp of state.companions) {
           if (comp.fainted) continue;
@@ -371,6 +378,7 @@ export const enemySystem: SimulationSystem = {
             targetY = comp.y;
             targetRadius = comp.radius;
             targetComp = comp;
+            targetPlayerId = null;
           }
         }
       }
@@ -404,17 +412,16 @@ export const enemySystem: SimulationSystem = {
 
             const lungeDmg = Math.max(1, Math.round(e.damage * lunge.damageMult));
 
-            if (
-              !e.chargeHitIds.includes('player') &&
-              state.player.hp > 0 &&
-              Math.hypot(state.player.x - e.x, state.player.y - e.y) <=
-                e.radius + state.player.radius + 4
-            ) {
-              e.chargeHitIds.push('player');
-              applyDamageToPlayer(state, lungeDmg, e.element, e.id);
-              state.player.x += e.chargeDir.x * lunge.knockback;
-              state.player.y += e.chargeDir.y * lunge.knockback;
-              resolveCircleCollisions(state, state.player, state.player.radius, false);
+            for (const pl of getAlivePlayers(state)) {
+              const pid = pl.id ?? 'player';
+              if (e.chargeHitIds.includes(pid)) continue;
+              if (Math.hypot(pl.x - e.x, pl.y - e.y) <= e.radius + pl.radius + 4) {
+                e.chargeHitIds.push(pid);
+                applyDamageToPlayer(state, lungeDmg, e.element, e.id, undefined, pl);
+                pl.x += e.chargeDir.x * lunge.knockback;
+                pl.y += e.chargeDir.y * lunge.knockback;
+                resolveCircleCollisions(state, pl, pl.radius, false);
+              }
             }
 
             for (const comp of state.companions) {
@@ -476,7 +483,7 @@ export const enemySystem: SimulationSystem = {
             e.attackWindupTimer = windup;
             e.attackWindupDuration = windup;
             e.windupTargetKind = targetKind;
-            e.windupTargetId = targetComp?.id ?? targetKind;
+            e.windupTargetId = targetComp?.id ?? targetPlayerId ?? targetKind;
             e.windupOriginX = def.aoeSlamRadius ? e.x : targetX;
             e.windupOriginY = def.aoeSlamRadius ? e.y : targetY;
             e.vx = 0;
@@ -529,14 +536,21 @@ export const enemySystem: SimulationSystem = {
     // Sweep defeated enemies and grant burst charge + essence (and handle splitting affix)
     const burstMult = Math.max(0, computeStat(1, 'burstGain', mods));
     const essenceMult = Math.max(0, computeStat(1, 'essenceGain', mods));
+    const playerCount = getAllPlayers(state).length;
+    const perPlayerBurstScale = state.coopMode ? 1 / Math.sqrt(playerCount) : 1;
     for (let i = state.enemies.length - 1; i >= 0; i--) {
       const e = state.enemies[i];
       if (e.hp <= 0) {
         if (state.focusTargetId === e.id) {
           state.focusTargetId = null;
         }
+        if (state.coopMode) {
+          for (const pl of getAllPlayers(state)) {
+            if (pl.focusTargetId === e.id) pl.focusTargetId = null;
+          }
+        }
         const def = getEnemyDef(e.archetype);
-        state.burstCharge = Math.min(state.burstMax, state.burstCharge + def.burstReward * burstMult);
+        grantBurstToPlayers(state, def.burstReward * burstMult * perPlayerBurstScale);
         state.resources.essence += Math.round(def.essenceReward * essenceMult);
         state.stats.enemiesDefeated += 1;
         if (e.isBoss) {

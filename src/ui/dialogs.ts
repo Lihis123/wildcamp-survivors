@@ -21,6 +21,8 @@ import {
   MAX_BANISHES_PER_RUN,
   getDraftRerollCost
 } from '../engine/cards';
+import { getDraftReadyCounts, getLocalPlayer, getPlayerCompanions } from '../engine/coop';
+import type { LobbyState } from '../net/protocol';
 import {
   getCoreElements,
   getElementMatchupSummary,
@@ -78,6 +80,19 @@ export interface DialogCallbacks {
   onSelectHeat: (heat: number) => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onResetTips: () => void;
+  onOpenCoop: () => void;
+  onCoopCreateRoom: (name: string, trainerId: TrainerId, serverUrl?: string) => void;
+  onCoopJoinRoom: (code: string, name: string, trainerId: TrainerId, serverUrl?: string) => void;
+  onCoopUpdateLobby: (patch: {
+    name?: string;
+    trainerId?: TrainerId;
+    ready?: boolean;
+    heatLevel?: number;
+    seedRaw?: string;
+  }) => void;
+  onCoopStartGame: () => void;
+  onCoopLeaveRoom: () => void;
+  onCoopReturnToLobby: () => void;
 }
 
 export class DialogsController {
@@ -91,6 +106,35 @@ export class DialogsController {
   private victoryDialog = document.getElementById('dialog-victory') as HTMLDialogElement | null;
   private metaDialog = document.getElementById('dialog-meta') as HTMLDialogElement | null;
   private settingsDialog = document.getElementById('dialog-settings') as HTMLDialogElement | null;
+  private coopDialog = document.getElementById('dialog-coop') as HTMLDialogElement | null;
+  private btnOpenCoop = document.getElementById('btn-open-coop') as HTMLButtonElement | null;
+  private coopRoomBadge = document.getElementById('coop-room-badge') as HTMLElement | null;
+  private coopError = document.getElementById('coop-error') as HTMLElement | null;
+  private coopLanding = document.getElementById('coop-landing') as HTMLElement | null;
+  private coopRoomView = document.getElementById('coop-room-view') as HTMLElement | null;
+  private coopName = document.getElementById('coop-name') as HTMLInputElement | null;
+  private coopTrainerSelect = document.getElementById('coop-trainer-select') as HTMLSelectElement | null;
+  private coopServerNote = document.getElementById('coop-server-note') as HTMLElement | null;
+  private coopServerUrl = document.getElementById('coop-server-url') as HTMLInputElement | null;
+  private btnCoopCreate = document.getElementById('btn-coop-create') as HTMLButtonElement | null;
+  private coopJoinCode = document.getElementById('coop-join-code') as HTMLInputElement | null;
+  private btnCoopJoin = document.getElementById('btn-coop-join') as HTMLButtonElement | null;
+  private btnCoopBack = document.getElementById('btn-coop-back') as HTMLButtonElement | null;
+  private coopCodeDisplay = document.getElementById('coop-code-display') as HTMLElement | null;
+  private btnCoopCopy = document.getElementById('btn-coop-copy') as HTMLButtonElement | null;
+  private btnCoopShare = document.getElementById('btn-coop-share') as HTMLButtonElement | null;
+  private coopHeat = document.getElementById('coop-heat') as HTMLSelectElement | null;
+  private coopSeed = document.getElementById('coop-seed') as HTMLInputElement | null;
+  private coopRoomTrainer = document.getElementById('coop-room-trainer') as HTMLSelectElement | null;
+  private coopPlayerList = document.getElementById('coop-player-list') as HTMLElement | null;
+  private btnCoopStart = document.getElementById('btn-coop-start') as HTMLButtonElement | null;
+  private btnCoopReady = document.getElementById('btn-coop-ready') as HTMLButtonElement | null;
+  private btnCoopLeave = document.getElementById('btn-coop-leave') as HTMLButtonElement | null;
+  private draftWaiting = document.getElementById('draft-waiting') as HTMLElement | null;
+  private draftWaitingText = document.getElementById('draft-waiting-text') as HTMLElement | null;
+  private draftWaitingCountdown = document.getElementById('draft-waiting-countdown') as HTMLElement | null;
+  private lastCoopLobby: LobbyState | null = null;
+  private localCoopId: string | null = null;
 
   private btnOpenSettings = document.getElementById('btn-open-settings') as HTMLButtonElement | null;
   private btnPauseSettings = document.getElementById('btn-pause-settings') as HTMLButtonElement | null;
@@ -209,6 +253,87 @@ export class DialogsController {
       if (this.lastSettings) this.showSettings(this.lastSettings);
     });
 
+    this.btnOpenCoop?.addEventListener('click', () => {
+      this.callbacks.onOpenCoop();
+    });
+
+    this.btnCoopBack?.addEventListener('click', () => {
+      this.closeCoopLobby();
+      this.showTitle(undefined, this.lastMetaProfile ?? undefined);
+    });
+
+    this.btnCoopCreate?.addEventListener('click', () => {
+      const name = this.coopName?.value.trim() || 'Trainer';
+      const trainerId = this.coopTrainerSelect?.value || 'ranger';
+      const serverUrl = this.coopServerUrl?.value.trim() || undefined;
+      this.setCoopError(null);
+      this.callbacks.onCoopCreateRoom(name, trainerId, serverUrl);
+    });
+
+    this.btnCoopJoin?.addEventListener('click', () => {
+      const code = this.coopJoinCode?.value.trim().toUpperCase() || '';
+      const name = this.coopName?.value.trim() || 'Trainer';
+      const trainerId = this.coopTrainerSelect?.value || 'ranger';
+      const serverUrl = this.coopServerUrl?.value.trim() || undefined;
+      this.setCoopError(null);
+      this.callbacks.onCoopJoinRoom(code, name, trainerId, serverUrl);
+    });
+
+    this.btnCoopCopy?.addEventListener('click', () => {
+      if (!this.lastCoopLobby) return;
+      const shareUrl = `${window.location.origin}${window.location.pathname}?room=${this.lastCoopLobby.roomCode}`;
+      void navigator.clipboard?.writeText(shareUrl).then(() => {
+        if (this.btnCoopCopy) {
+          this.btnCoopCopy.textContent = 'Copied!';
+          window.setTimeout(() => {
+            if (this.btnCoopCopy) this.btnCoopCopy.textContent = 'Copy Link';
+          }, 1600);
+        }
+      });
+    });
+
+    if (this.btnCoopShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      this.btnCoopShare.hidden = false;
+      this.btnCoopShare.addEventListener('click', () => {
+        if (!this.lastCoopLobby) return;
+        const shareUrl = `${window.location.origin}${window.location.pathname}?room=${this.lastCoopLobby.roomCode}`;
+        void navigator.share({
+          title: 'Wildcamp Survivors Co-op',
+          text: `Join my Wildcamp Survivors room (${this.lastCoopLobby.roomCode})!`,
+          url: shareUrl
+        }).catch(() => {
+          // User canceled share sheet
+        });
+      });
+    }
+
+    this.coopHeat?.addEventListener('change', () => {
+      this.callbacks.onCoopUpdateLobby({ heatLevel: Number(this.coopHeat?.value ?? 0) || 0 });
+    });
+
+    this.coopSeed?.addEventListener('change', () => {
+      this.callbacks.onCoopUpdateLobby({ seedRaw: this.coopSeed?.value ?? '' });
+    });
+
+    this.coopRoomTrainer?.addEventListener('change', () => {
+      this.callbacks.onCoopUpdateLobby({ trainerId: this.coopRoomTrainer?.value || 'ranger' });
+    });
+
+    this.btnCoopStart?.addEventListener('click', () => {
+      this.callbacks.onCoopStartGame();
+    });
+
+    this.btnCoopReady?.addEventListener('click', () => {
+      const me = this.lastCoopLobby?.players.find((p) => p.id === this.localCoopId);
+      if (me) {
+        this.callbacks.onCoopUpdateLobby({ ready: !me.ready });
+      }
+    });
+
+    this.btnCoopLeave?.addEventListener('click', () => {
+      this.callbacks.onCoopLeaveRoom();
+    });
+
     this.btnPauseSettings?.addEventListener('click', () => {
       if (this.lastSettings) this.showSettings(this.lastSettings);
     });
@@ -324,6 +449,8 @@ export class DialogsController {
       this.pauseDialog.returnValue = '';
       if (value === 'restart') {
         this.callbacks.onRestart();
+      } else if (value === 'leave_coop') {
+        this.callbacks.onCoopLeaveRoom();
       } else {
         this.callbacks.onResume();
       }
@@ -334,6 +461,8 @@ export class DialogsController {
       this.gameOverDialog.returnValue = '';
       if (value === 'restart') {
         this.callbacks.onRestart();
+      } else if (value === 'coop_lobby') {
+        this.callbacks.onCoopReturnToLobby();
       } else if (value === 'title') {
         this.callbacks.onReturnToTitle();
       }
@@ -793,28 +922,59 @@ export class DialogsController {
     if (!this.draftDialog.open) this.draftDialog.showModal();
   }
 
-  refreshDraft(state: GameState): void {
+  refreshDraft(state: GameState, draftCountdown: number | null = null): void {
+    const localPlayer = getLocalPlayer(state);
+    const localReady = Boolean(state.coopMode && localPlayer.draftReady);
     this.currentCards = state.draftCards;
     this.draftEyebrow.textContent =
       state.day === 1
         ? 'Morning · Day 1 · Choose Your Starter'
         : `Morning · Day ${state.day} · Map Regenerated (${state.map.biomeName})`;
 
+    const localCompCount = getPlayerCompanions(state, localPlayer.id).length;
     const banishesLeft = Math.max(0, MAX_BANISHES_PER_RUN - state.banishedSpeciesIds.length);
     if (this.btnDraftReroll) {
       const cost = getDraftRerollCost(state);
       this.btnDraftReroll.textContent = `Reroll (${cost} Essence)`;
-      this.btnDraftReroll.disabled = state.resources.essence < cost;
+      this.btnDraftReroll.disabled = localReady || state.resources.essence < cost;
     }
     if (this.btnDraftSkip) {
       this.btnDraftSkip.textContent = `Skip (+${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E)`;
-      this.btnDraftSkip.disabled = state.companions.length === 0;
+      this.btnDraftSkip.disabled = localReady || localCompCount === 0;
     }
     if (this.draftBanishInfo) {
       this.draftBanishInfo.textContent = `Banishes left: ${banishesLeft}/${MAX_BANISHES_PER_RUN}`;
     }
 
+    if (this.draftWaiting) {
+      if (state.coopMode && localReady) {
+        const { ready, total } = getDraftReadyCounts(state);
+        this.draftWaiting.hidden = false;
+        if (this.draftWaitingText) {
+          this.draftWaitingText.textContent = `Draft locked in! Waiting for teammates (${ready}/${total} ready)...`;
+        }
+        if (this.draftWaitingCountdown) {
+          this.draftWaitingCountdown.textContent =
+            draftCountdown !== null
+              ? `Auto-starting in ${Math.ceil(draftCountdown)}s`
+              : '';
+        }
+      } else if (state.coopMode && draftCountdown !== null) {
+        const { ready, total } = getDraftReadyCounts(state);
+        this.draftWaiting.hidden = false;
+        if (this.draftWaitingText) {
+          this.draftWaitingText.textContent = `Teammates ready: ${ready}/${total}`;
+        }
+        if (this.draftWaitingCountdown) {
+          this.draftWaitingCountdown.textContent = `Pick soon! Auto-pick in ${Math.ceil(draftCountdown)}s`;
+        }
+      } else {
+        this.draftWaiting.hidden = true;
+      }
+    }
+
     this.draftCardsContainer.replaceChildren();
+    if (localReady) return;
     state.draftCards.forEach((card, idx) => {
       const meta = getElementMeta(card.element);
       const wrap = document.createElement('div');
@@ -1078,14 +1238,178 @@ export class DialogsController {
     if (this.campDialog.open) this.campDialog.close('close');
   }
 
-  showPause(): void {
+  showPause(isCoop = false): void {
     if (this.titleDialog.open || this.draftDialog.open || this.campDialog.open || this.gameOverDialog.open) return;
+    const heading = document.getElementById('pause-heading');
+    if (heading) {
+      heading.textContent = isCoop ? 'Menu (Co-op Stays Live)' : 'Paused';
+    }
+    const restartBtn = this.pauseDialog.querySelector<HTMLButtonElement>('button[value="restart"], button[value="leave_coop"]');
+    if (restartBtn) {
+      if (isCoop) {
+        restartBtn.value = 'leave_coop';
+        restartBtn.textContent = 'Leave Co-op Room';
+      } else {
+        restartBtn.value = 'restart';
+        restartBtn.textContent = 'Restart Run';
+      }
+    }
     this.renderTypeChart();
     if (!this.pauseDialog.open) this.pauseDialog.showModal();
   }
 
   closePause(): void {
     if (this.pauseDialog.open) this.pauseDialog.close('resume');
+  }
+
+  showCoopLobby(options: {
+    prefillCode?: string;
+    serverConfigured: boolean;
+    serverUrl?: string | null;
+    defaultTrainerId?: TrainerId;
+  }): void {
+    this.closeAll();
+    this.setCoopError(null);
+    this.populateCoopTrainerSelects(options.defaultTrainerId);
+    if (this.coopLanding) this.coopLanding.hidden = false;
+    if (this.coopRoomView) this.coopRoomView.hidden = true;
+    if (this.coopRoomBadge) this.coopRoomBadge.hidden = true;
+    if (this.coopJoinCode && options.prefillCode) {
+      this.coopJoinCode.value = options.prefillCode.toUpperCase().slice(0, 4);
+    }
+    if (this.coopServerNote) {
+      this.coopServerNote.hidden = options.serverConfigured;
+    }
+    if (this.coopServerUrl && options.serverUrl) {
+      this.coopServerUrl.value = options.serverUrl;
+    }
+    if (this.coopDialog && !this.coopDialog.open) {
+      this.coopDialog.showModal();
+    }
+  }
+
+  private populateCoopTrainerSelects(selectedId?: TrainerId): void {
+    const trainers = getAllTrainers();
+    for (const sel of [this.coopTrainerSelect, this.coopRoomTrainer]) {
+      if (!sel) continue;
+      const current = selectedId ?? (sel.value || 'ranger');
+      sel.replaceChildren();
+      for (const tr of trainers) {
+        const opt = document.createElement('option');
+        opt.value = tr.id;
+        opt.textContent = tr.name;
+        if (tr.id === current) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    }
+  }
+
+  updateCoopLobby(lobby: LobbyState, localPlayerId: string | null): void {
+    this.lastCoopLobby = lobby;
+    this.localCoopId = localPlayerId;
+    if (!this.coopDialog) return;
+    if (lobby.status === 'IN_GAME') {
+      if (this.coopDialog.open) this.coopDialog.close();
+      return;
+    }
+    this.closeAll();
+    if (this.coopLanding) this.coopLanding.hidden = true;
+    if (this.coopRoomView) this.coopRoomView.hidden = false;
+    if (this.coopRoomBadge) {
+      this.coopRoomBadge.hidden = false;
+      this.coopRoomBadge.textContent = `ROOM: ${lobby.roomCode}`;
+    }
+    if (this.coopCodeDisplay) {
+      this.coopCodeDisplay.textContent = lobby.roomCode;
+    }
+
+    const isHost = Boolean(localPlayerId && lobby.hostId === localPlayerId);
+    if (this.coopHeat) {
+      this.coopHeat.value = String(lobby.heatLevel);
+      this.coopHeat.disabled = !isHost;
+    }
+    if (this.coopSeed) {
+      this.coopSeed.value = lobby.seedRaw;
+      this.coopSeed.disabled = !isHost;
+    }
+
+    const me = lobby.players.find((p) => p.id === localPlayerId);
+    if (this.coopRoomTrainer && me) {
+      this.populateCoopTrainerSelects(me.trainerId);
+    }
+
+    if (this.coopPlayerList) {
+      this.coopPlayerList.replaceChildren();
+      for (const pl of lobby.players) {
+        const row = document.createElement('div');
+        row.className = 'coop-player-row';
+        const left = document.createElement('div');
+        left.className = 'coop-player-left';
+        const swatch = document.createElement('span');
+        swatch.className = 'coop-player-swatch';
+        swatch.style.backgroundColor = pl.color;
+        const nameEl = document.createElement('strong');
+        nameEl.textContent = pl.id === localPlayerId ? `${pl.name} (You)` : pl.name;
+        const trDef = getTrainerDef(pl.trainerId);
+        const classTag = document.createElement('span');
+        classTag.className = 'small-copy';
+        classTag.textContent = trDef?.name ?? pl.trainerId;
+        left.append(swatch, nameEl, classTag);
+
+        const badges = document.createElement('div');
+        badges.className = 'coop-player-badges';
+        if (pl.isHost) {
+          const b = document.createElement('span');
+          b.className = 'meta-tag';
+          b.textContent = 'HOST';
+          badges.appendChild(b);
+        }
+        const rBadge = document.createElement('span');
+        rBadge.className = 'meta-tag';
+        rBadge.textContent = pl.connected ? (pl.ready ? 'READY' : 'WAIT') : 'OFFLINE';
+        if (pl.ready && pl.connected) {
+          rBadge.style.color = '#96f5b5';
+          rBadge.style.background = 'rgba(125, 240, 164, 0.18)';
+        }
+        badges.appendChild(rBadge);
+        row.append(left, badges);
+        this.coopPlayerList.appendChild(row);
+      }
+    }
+
+    if (this.btnCoopStart && this.btnCoopReady) {
+      if (isHost) {
+        this.btnCoopStart.hidden = false;
+        this.btnCoopReady.hidden = true;
+        const connectedGuests = lobby.players.filter((p) => !p.isHost && p.connected);
+        const allGuestsReady = connectedGuests.every((p) => p.ready);
+        this.btnCoopStart.disabled = !allGuestsReady;
+        this.btnCoopStart.textContent = allGuestsReady
+          ? `Start Co-op Run (${lobby.players.filter((p) => p.connected).length}P)`
+          : 'Waiting for Ready...';
+      } else {
+        this.btnCoopStart.hidden = true;
+        this.btnCoopReady.hidden = false;
+        this.btnCoopReady.textContent = me?.ready ? 'Unready' : 'Ready';
+      }
+    }
+
+    if (!this.coopDialog.open) this.coopDialog.showModal();
+  }
+
+  setCoopError(message: string | null): void {
+    if (!this.coopError) return;
+    if (!message) {
+      this.coopError.hidden = true;
+      this.coopError.textContent = '';
+    } else {
+      this.coopError.hidden = false;
+      this.coopError.textContent = message;
+    }
+  }
+
+  closeCoopLobby(): void {
+    if (this.coopDialog?.open) this.coopDialog.close();
   }
 
   showGameOver(state: GameState, rewardSummary?: RecordRunResult | null): void {
@@ -1134,6 +1458,20 @@ export class DialogsController {
       this.gameOverRoster.appendChild(chip);
     }
 
+    const primaryBtn = this.gameOverDialog.querySelector<HTMLButtonElement>('button[value="restart"], button[value="coop_lobby"]');
+    if (primaryBtn) {
+      if (state.coopMode) {
+        const isHost = Boolean(this.localCoopId && this.lastCoopLobby?.hostId === this.localCoopId);
+        primaryBtn.value = 'coop_lobby';
+        primaryBtn.textContent = isHost ? 'Back to Lobby' : 'Waiting for Host...';
+        primaryBtn.disabled = !isHost;
+      } else {
+        primaryBtn.value = 'restart';
+        primaryBtn.textContent = 'Play Again';
+        primaryBtn.disabled = false;
+      }
+    }
+
     if (!this.gameOverDialog.open) this.gameOverDialog.showModal();
   }
 
@@ -1146,6 +1484,7 @@ export class DialogsController {
     if (this.victoryDialog?.open) this.victoryDialog.close();
     if (this.metaDialog?.open) this.metaDialog.close();
     if (this.settingsDialog?.open) this.settingsDialog.close();
+    if (this.coopDialog?.open) this.coopDialog.close();
     if (this.gameOverDialog.open) this.gameOverDialog.close();
   }
 }

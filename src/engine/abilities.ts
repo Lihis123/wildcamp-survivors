@@ -1,3 +1,4 @@
+import { getAlivePlayers } from './coop';
 import { getElementMeta } from './elements';
 import { createEnemyInstance } from './enemies';
 import { acquireEffect, acquireProjectile } from './pool';
@@ -436,10 +437,9 @@ export function executeEffects(
         const pFlat = resolveStageValue(eff.playerFlat, ctx.stage, 0);
         const pPct = resolveStageValue(eff.playerPct, ctx.stage, 0);
         if (pFlat > 0 || pPct > 0) {
-          state.player.hp = Math.min(
-            state.player.maxHp,
-            state.player.hp + pFlat + Math.round(state.player.maxHp * pPct)
-          );
+          for (const p of getAlivePlayers(state)) {
+            p.hp = Math.min(p.maxHp, p.hp + pFlat + Math.round(p.maxHp * pPct));
+          }
         }
         const aFlat = resolveStageValue(eff.allyFlat, ctx.stage, 0);
         const aPct = resolveStageValue(eff.allyPct, ctx.stage, 0);

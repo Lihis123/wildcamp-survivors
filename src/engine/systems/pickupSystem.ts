@@ -1,4 +1,5 @@
 import { getPickupDef } from '../../content/index';
+import { getAlivePlayers } from '../coop';
 import { emitGameEvent } from '../events';
 import { acquireEffect } from '../pool';
 import type { GameState, Modifier, Pickup } from '../types';
@@ -40,13 +41,15 @@ export const pickupSystem: SimulationSystem = {
     for (const p of state.map.pickups) {
       if (p.collected) continue;
       p.bobPhase += ctx.dt * 3;
-      if (
-        Math.hypot(state.player.x - p.x, state.player.y - p.y) <=
-        state.player.radius + p.radius + PICKUP_COLLECT_PADDING
-      ) {
-        collectPickup(state, p, 'player', ctx.mods);
-        continue;
+      let pickedByPlayer = false;
+      for (const pl of getAlivePlayers(state)) {
+        if (Math.hypot(pl.x - p.x, pl.y - p.y) <= pl.radius + p.radius + PICKUP_COLLECT_PADDING) {
+          collectPickup(state, p, 'player', ctx.mods);
+          pickedByPlayer = true;
+          break;
+        }
       }
+      if (pickedByPlayer) continue;
       for (const comp of state.companions) {
         if (comp.fainted) continue;
         if (

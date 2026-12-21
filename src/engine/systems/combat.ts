@@ -1,6 +1,7 @@
 import { executeEffects, type AbilityRuntimeOps } from '../abilities';
 import { damageCamp } from '../camp';
 import { computeCompanionStats, getSpeciesById } from '../companions';
+import { getAlivePlayers, getPlayerCompanions, syncPrimaryPlayerBurst } from '../coop';
 import { getEffectivenessLabel, getElementMeta, getElementMultiplier } from '../elements';
 import { emitGameEvent } from '../events';
 import { collectActiveModifiers, computeStat, getStatValue } from '../modifiers';
@@ -20,6 +21,7 @@ import type {
   EnemyInstance,
   GameState,
   Modifier,
+  PlayerState,
   StatusSpec
 } from '../types';
 
@@ -238,43 +240,61 @@ export function applyDamageToPlayer(
   rawDamage: number,
   attackerElement: ElementType = 'neutral',
   sourceId?: string,
-  status?: StatusSpec
+  status?: StatusSpec,
+  targetPlayer?: PlayerState
 ): void {
-  if (state.player.invulnTimer > 0 || state.player.hp <= 0) return;
+  const player = targetPlayer ?? state.player;
+  if (player.invulnTimer > 0 || player.downed || player.hp <= 0) return;
   const applied = Math.max(1, Math.round(rawDamage));
-  state.player.hp = Math.max(0, state.player.hp - applied);
-  state.player.invulnTimer = 0.55;
-  state.player.hitFlash = 0.22;
+  player.hp = Math.max(0, player.hp - applied);
+  player.invulnTimer = 0.55;
+  player.hitFlash = 0.22;
   addShake(state, 6, 0.18);
   addHitstop(state, 0.04);
-  spawnBurstParticles(state, state.player.x, state.player.y, 18, '#ff7b7b', 8, 0.9);
+  spawnBurstParticles(state, player.x, player.y, 18, '#ff7b7b', 8, 0.9);
   addFloatingText(
     state,
     `-${applied}`,
-    state.player.x,
-    state.player.y,
-    state.player.height + 18,
+    player.x,
+    player.y,
+    player.height + 18,
     '#ff7b7b',
     1.15,
     0.8,
     { priority: 'normal' }
   );
-  if (status) {
+  if (status && player.hp > 0) {
     const potency =
       status.potencyFlat !== undefined
         ? status.potencyFlat
         : status.potencyMult !== undefined
           ? Math.max(2, Math.round(rawDamage * status.potencyMult))
           : 0;
-    applyStatus(state.player, status.id, {
+    applyStatus(player, status.id, {
       duration: status.duration,
       potency,
       sourceId
     });
   }
+  if (state.coopMode && player.hp <= 0) {
+    player.downed = true;
+    player.reviveProgress = 0;
+    player.statuses.length = 0;
+    addFloatingText(
+      state,
+      'DOWNED!',
+      player.x,
+      player.y,
+      player.height + 28,
+      '#ff6b6b',
+      1.3,
+      1.6,
+      { priority: 'high' }
+    );
+  }
   emitGameEvent(state, 'onHit', {
     targetKind: 'player',
-    targetId: 'player',
+    targetId: player.id ?? 'player',
     sourceId,
     attackerElement,
     rawDamage,
@@ -382,7 +402,10 @@ export function executeCompanionAttack(
   let dmg = Math.max(1, computeStat(stats.damage, 'damage', activeMods, ctx));
   const targetDist = Math.hypot(target.x - comp.x, target.y - comp.y);
   // Role combat perks: Striker executes focused/low-HP targets; Ranged deals bonus at distance
-  if (comp.role === 'striker' && (state.focusTargetId === target.id || target.hp / target.maxHp <= 0.4)) {
+  const ownerFocusId = state.coopMode
+    ? state.players?.find((p) => p.id === comp.ownerId)?.focusTargetId
+    : state.focusTargetId;
+  if (comp.role === 'striker' && (ownerFocusId === target.id || target.hp / target.maxHp <= 0.4)) {
     dmg *= 1.25;
   } else if (comp.role === 'ranged' && targetDist >= 140) {
     dmg *= 1.15;
@@ -414,14 +437,17 @@ export function executeCompanionAttack(
 
   // Support role perk: cleanse 1 status from a debuffed ally, then triage-heal lowest HP below 75%
   if (comp.role === 'support') {
-    if (
-      state.player.hp > 0 &&
-      state.player.statuses.length > 0 &&
-      Math.hypot(state.player.x - comp.x, state.player.y - comp.y) <= 240
-    ) {
-      cleanseStatuses(state.player, 1);
-      addFloatingText(state, 'CLEANSED!', state.player.x, state.player.y, state.player.height + 20, '#9ad8ff', 0.95, 0.8);
-    } else {
+    const alivePlayers = getAlivePlayers(state);
+    let cleansed = false;
+    for (const pl of alivePlayers) {
+      if (pl.statuses.length > 0 && Math.hypot(pl.x - comp.x, pl.y - comp.y) <= 240) {
+        cleanseStatuses(pl, 1);
+        addFloatingText(state, 'CLEANSED!', pl.x, pl.y, pl.height + 20, '#9ad8ff', 0.95, 0.8);
+        cleansed = true;
+        break;
+      }
+    }
+    if (!cleansed) {
       for (const ally of state.companions) {
         if (ally.fainted || ally.statuses.length === 0) continue;
         if (Math.hypot(ally.x - comp.x, ally.y - comp.y) <= 240) {
@@ -436,17 +462,19 @@ export function executeCompanionAttack(
     let lowestRatio = 0.75;
     let healTarget: { x: number; y: number; apply: () => void } | null = null;
 
-    const pDist = Math.hypot(state.player.x - comp.x, state.player.y - comp.y);
-    const pRatio = state.player.hp / state.player.maxHp;
-    if (state.player.hp > 0 && pDist <= 240 && pRatio < lowestRatio) {
-      lowestRatio = pRatio;
-      healTarget = {
-        x: state.player.x,
-        y: state.player.y,
-        apply: () => {
-          state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
-        }
-      };
+    for (const pl of alivePlayers) {
+      const pDist = Math.hypot(pl.x - comp.x, pl.y - comp.y);
+      const pRatio = pl.hp / pl.maxHp;
+      if (pDist <= 240 && pRatio < lowestRatio) {
+        lowestRatio = pRatio;
+        healTarget = {
+          x: pl.x,
+          y: pl.y,
+          apply: () => {
+            pl.hp = Math.min(pl.maxHp, pl.hp + healAmt);
+          }
+        };
+      }
     }
 
     for (const ally of state.companions) {
@@ -487,22 +515,31 @@ export function executeCompanionAttack(
 export function triggerSynergyBurst(
   state: GameState,
   mods?: readonly Modifier[],
-  enemyGrid?: SpatialHash<EnemyInstance>
+  enemyGrid?: SpatialHash<EnemyInstance>,
+  casterPlayer?: PlayerState
 ): boolean {
   if (state.phase !== 'NIGHT') return false;
-  const active = state.companions.filter((c) => !c.fainted);
-  if (state.burstCharge < state.burstMax || active.length === 0) return false;
+  const caster = casterPlayer ?? state.player;
+  const active = getPlayerCompanions(state, caster.id).filter((c) => !c.fainted);
+  const charge = state.coopMode ? (caster.burstCharge ?? 0) : state.burstCharge;
+  const maxCharge = state.coopMode ? (caster.burstMax ?? state.burstMax) : state.burstMax;
+  if (charge < maxCharge || active.length === 0) return false;
 
-  state.burstCharge = 0;
+  if (state.coopMode) {
+    caster.burstCharge = 0;
+    syncPrimaryPlayerBurst(state);
+  } else {
+    state.burstCharge = 0;
+  }
   addShake(state, 10, 0.4);
   addHitstop(state, 0.055);
-  spawnBurstParticles(state, state.player.x, state.player.y, 24, '#ffe066', 18, 1.4);
+  spawnBurstParticles(state, caster.x, caster.y, 24, '#ffe066', 18, 1.4);
   addFloatingText(
     state,
     'SYNERGY BURST!',
-    state.player.x,
-    state.player.y,
-    state.player.height + 34,
+    caster.x,
+    caster.y,
+    caster.height + 34,
     '#ffe066',
     1.45,
     1.4,

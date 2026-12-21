@@ -87,6 +87,8 @@
 
         <div id="hud-buffs" class="buff-row" aria-live="polite"></div>
 
+        <div id="hud-coop-squad" class="coop-squad-strip" aria-label="Co-op squad" hidden></div>
+
         <aside id="hud-tip" class="tip-banner" role="status" aria-live="polite" hidden>
           <span id="hud-tip-text" class="tip-text"></span>
           <button id="btn-dismiss-tip" type="button" class="tip-dismiss" aria-label="Dismiss tip">Got it</button>
@@ -160,6 +162,7 @@
           </div>
           <div class="modal-actions">
             <button id="btn-new-run" type="button" class="btn-primary" autofocus>Start New Run</button>
+            <button id="btn-open-coop" type="button" class="btn-secondary btn-coop-cta">Co-op Multiplayer</button>
             <button id="btn-continue-run" type="button" class="btn-secondary" hidden>Continue Run</button>
             <button id="btn-open-meta" type="button" class="btn-secondary">Meta &amp; History</button>
             <button id="btn-open-settings" type="button" class="btn-secondary">Settings</button>
@@ -185,6 +188,10 @@
             <button id="btn-draft-reroll" type="button" class="btn-secondary">Reroll (12 Essence)</button>
             <button id="btn-draft-skip" type="button" class="btn-secondary">Skip (+20T +15E)</button>
             <span id="draft-banish-info" class="small-copy"></span>
+          </div>
+          <div id="draft-waiting" class="draft-waiting" hidden>
+            <strong id="draft-waiting-text">Waiting for teammates...</strong>
+            <span id="draft-waiting-countdown" class="small-copy"></span>
           </div>
         </div>
       </dialog>
@@ -339,6 +346,96 @@
           <form method="dialog" class="modal-actions">
             <button value="close" class="btn-primary" autofocus>Back to Title</button>
           </form>
+        </div>
+      </dialog>
+
+      <dialog id="dialog-coop" class="modal modal-coop" aria-labelledby="coop-heading">
+        <div class="modal-inner">
+          <div class="camp-header">
+            <div>
+              <p class="eyebrow">iOS · Android · PC Cross-Play</p>
+              <h1 id="coop-heading">Co-op Lobby</h1>
+            </div>
+            <span id="coop-room-badge" class="meta-pill" hidden>ROOM: ----</span>
+          </div>
+
+          <p id="coop-error" class="coop-error" role="alert" hidden></p>
+
+          <div id="coop-landing" class="coop-landing">
+            <div class="coop-form-grid">
+              <label class="setup-field">
+                <span>Display Name</span>
+                <input id="coop-name" type="text" maxlength="16" placeholder="Trainer" autocomplete="nickname" />
+              </label>
+              <label class="setup-field">
+                <span>Trainer Class</span>
+                <select id="coop-trainer-select"></select>
+              </label>
+            </div>
+
+            <div class="coop-server-note" id="coop-server-note" hidden>
+              <label class="setup-field">
+                <span>Co-op Server URL</span>
+                <input id="coop-server-url" type="url" placeholder="https://your-worker.workers.dev" />
+              </label>
+              <span class="small-copy">Paste your deployed Cloudflare Worker URL (or run <code>npm run dev:server</code> locally).</span>
+            </div>
+
+            <div class="coop-actions-split">
+              <button id="btn-coop-create" type="button" class="btn-primary">Create Room</button>
+              <div class="coop-join-row">
+                <input id="coop-join-code" type="text" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" />
+                <button id="btn-coop-join" type="button" class="btn-secondary">Join Room</button>
+              </div>
+            </div>
+
+            <div class="modal-actions">
+              <button id="btn-coop-back" type="button" class="btn-secondary">Back to Title</button>
+            </div>
+          </div>
+
+          <div id="coop-room-view" class="coop-room-view" hidden>
+            <div class="coop-code-banner">
+              <div>
+                <span class="small-copy">Share this code or invite link</span>
+                <div id="coop-code-display" class="coop-code-display">----</div>
+              </div>
+              <div class="coop-share-btns">
+                <button id="btn-coop-copy" type="button" class="btn-secondary btn-compact">Copy Link</button>
+                <button id="btn-coop-share" type="button" class="btn-secondary btn-compact" hidden>Share</button>
+              </div>
+            </div>
+
+            <div class="coop-host-controls" id="coop-host-controls">
+              <label class="setup-field">
+                <span>Heat Level</span>
+                <select id="coop-heat">
+                  <option value="0">0 (Normal)</option>
+                  <option value="1">1 (+18% HP / +12% DMG)</option>
+                  <option value="2">2 (+36% HP / +24% DMG)</option>
+                  <option value="3">3 (Triple Affixes)</option>
+                  <option value="4">4 (Ruthless)</option>
+                  <option value="5">5 (Apex)</option>
+                </select>
+              </label>
+              <label class="setup-field">
+                <span>Seed (optional)</span>
+                <input id="coop-seed" type="text" placeholder="Random" autocomplete="off" />
+              </label>
+              <label class="setup-field">
+                <span>Your Trainer</span>
+                <select id="coop-room-trainer"></select>
+              </label>
+            </div>
+
+            <div id="coop-player-list" class="coop-player-list"></div>
+
+            <div class="modal-actions">
+              <button id="btn-coop-start" type="button" class="btn-primary" hidden>Start Co-op Run</button>
+              <button id="btn-coop-ready" type="button" class="btn-primary" hidden>Ready</button>
+              <button id="btn-coop-leave" type="button" class="btn-secondary">Leave Room</button>
+            </div>
+          </div>
         </div>
       </dialog>
 

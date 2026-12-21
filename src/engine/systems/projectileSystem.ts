@@ -1,3 +1,4 @@
+import { getAlivePlayers } from '../coop';
 import { acquireEffect, releaseProjectile } from '../pool';
 import type { EnemyInstance, GameState, Projectile } from '../types';
 import type { SpatialHash } from '../spatialHash';
@@ -132,8 +133,15 @@ export const projectileSystem: SimulationSystem = {
           releaseProjectile(p);
         }
       } else {
-        if (Math.hypot(p.x - state.player.x, p.y - state.player.y) <= state.player.radius + p.radius) {
-          applyDamageToPlayer(state, p.damage, p.element, p.sourceId, p.statusSpec);
+        let hitPlayer = false;
+        for (const pl of getAlivePlayers(state)) {
+          if (Math.hypot(pl.x - p.x, pl.y - p.y) <= pl.radius + p.radius) {
+            applyDamageToPlayer(state, p.damage, p.element, p.sourceId, p.statusSpec, pl);
+            hitPlayer = true;
+            break;
+          }
+        }
+        if (hitPlayer) {
           state.projectiles.splice(i, 1);
           releaseProjectile(p);
           continue;

@@ -1,4 +1,5 @@
 import { getDayEventDef, type SpawnEnemyFn } from '../../content/index';
+import { getAlivePlayers, getAllPlayers } from '../coop';
 import { getElementMeta } from '../elements';
 import { createEnemyInstance } from '../enemies';
 import { emitGameEvent } from '../events';
@@ -13,6 +14,7 @@ export function resolveDayEventOption(state: GameState, optionId: string): boole
   const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId && !d.resolved);
   if (!ev) {
     state.activeDayEventId = null;
+    state.activeDayEventOwnerId = null;
     return false;
   }
   const opt = ev.options.find((o) => o.id === optionId);
@@ -31,6 +33,7 @@ export function resolveDayEventOption(state: GameState, optionId: string): boole
 
   ev.resolved = true;
   state.activeDayEventId = null;
+  state.activeDayEventOwnerId = null;
   state.effects.push(
     acquireEffect({
       id: `fx-${state.nextEntityId++}`,
@@ -54,11 +57,27 @@ export const daySystem: SimulationSystem = {
     const dt = ctx.dt;
     const hearthLv = state.camp.upgrades.hearth ?? 0;
     const auraRadius = 165 + hearthLv * 22;
-    const distCamp = Math.hypot(state.player.x, state.player.y);
-    if (distCamp <= auraRadius) {
-      const healRate = computeStat(8, 'dayHealRate', ctx.mods);
-      state.player.hp = Math.min(state.player.maxHp, state.player.hp + healRate * dt);
+    const healRate = computeStat(8, 'dayHealRate', ctx.mods);
+
+    let anyInCamp = false;
+    for (const pl of getAllPlayers(state)) {
+      if (Math.hypot(pl.x, pl.y) <= auraRadius) {
+        anyInCamp = true;
+        if (state.coopMode && pl.downed) {
+          pl.downed = false;
+          pl.reviveProgress = 0;
+          pl.hp = Math.round(pl.maxHp * 0.5);
+        } else {
+          pl.hp = Math.min(pl.maxHp, pl.hp + healRate * dt);
+        }
+      }
+    }
+    if (anyInCamp) {
       for (const c of state.companions) {
+        if (state.coopMode && c.ownerId) {
+          const owner = state.players?.find((p) => p.id === c.ownerId);
+          if (owner && Math.hypot(owner.x, owner.y) > auraRadius) continue;
+        }
         if (c.fainted) {
           c.fainted = false;
           c.hp = Math.round(c.maxHp * 0.6);
@@ -69,14 +88,17 @@ export const daySystem: SimulationSystem = {
       }
     }
 
+    const alivePlayers = getAlivePlayers(state);
+    const playerCount = getAllPlayers(state).length;
+
     for (const shrine of state.map.shrines) {
       if (shrine.captured) continue;
 
-      // Guarded shrine spawns 2 Day guardians when approached
+      // Guarded shrine spawns 2 Day guardians when approached by any alive player
       if (
         shrine.guarded &&
         !shrine.guardiansSpawned &&
-        Math.hypot(state.player.x - shrine.x, state.player.y - shrine.y) <= shrine.radius + 90
+        alivePlayers.some((pl) => Math.hypot(pl.x - shrine.x, pl.y - shrine.y) <= shrine.radius + 90)
       ) {
         shrine.guardiansSpawned = true;
         for (let g = 0; g < 2; g++) {
@@ -87,7 +109,10 @@ export const daySystem: SimulationSystem = {
             shrine.element,
             state.day,
             shrine.x + Math.cos(a) * 58,
-            shrine.y + Math.sin(a) * 58
+            shrine.y + Math.sin(a) * 58,
+            [],
+            state.heatLevel,
+            playerCount
           );
           state.enemies.push(enemy);
           ctx.enemyGrid.insert(enemy);
@@ -97,10 +122,15 @@ export const daySystem: SimulationSystem = {
         });
       }
 
-      const inside =
-        Math.hypot(state.player.x - shrine.x, state.player.y - shrine.y) <= shrine.radius + 26;
-      if (inside) {
-        shrine.progress = Math.min(1, shrine.progress + dt / 1.5);
+      let capturers = 0;
+      for (const pl of alivePlayers) {
+        if (Math.hypot(pl.x - shrine.x, pl.y - shrine.y) <= shrine.radius + 26) {
+          capturers += 1;
+        }
+      }
+      if (capturers > 0) {
+        const speedMult = Math.min(1.75, 1 + (capturers - 1) * 0.35);
+        shrine.progress = Math.min(1, shrine.progress + (dt * speedMult) / 1.5);
         if (shrine.progress >= 1) {
           shrine.captured = true;
           state.resources.essence += 20;
@@ -157,7 +187,10 @@ export const daySystem: SimulationSystem = {
     if (!state.activeDayEventId && state.map.dayEvents) {
       for (const ev of state.map.dayEvents) {
         if (ev.resolved) continue;
-        if (Math.hypot(state.player.x - ev.x, state.player.y - ev.y) <= ev.radius + 18) {
+        const triggerPlayer = alivePlayers.find(
+          (pl) => Math.hypot(pl.x - ev.x, pl.y - ev.y) <= ev.radius + 18
+        );
+        if (triggerPlayer) {
           const def = getDayEventDef(ev.kind);
           const spawnEnemy: SpawnEnemyFn = (s, archetype, element, x, y, affixes = []) => {
             const enemy = createEnemyInstance(
@@ -168,7 +201,8 @@ export const daySystem: SimulationSystem = {
               x,
               y,
               affixes,
-              s.heatLevel
+              s.heatLevel,
+              getAllPlayers(s).length
             );
             s.enemies.push(enemy);
             return enemy;
@@ -177,6 +211,7 @@ export const daySystem: SimulationSystem = {
             def?.onTrigger?.(state, ev, { enemyGrid: ctx.enemyGrid, spawnEnemy }) ?? false;
           if (!handledImmediately && !ev.resolved) {
             state.activeDayEventId = ev.id;
+            state.activeDayEventOwnerId = triggerPlayer.id ?? null;
           }
           break;
         }

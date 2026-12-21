@@ -42,6 +42,13 @@ import {
 } from './engine/simulation';
 import type { GamePhase } from './engine/types';
 import { InputManager } from './input/inputManager';
+import { CoopClient } from './net/client';
+import {
+  applyMapInitToState,
+  applySnapshotToClientState,
+  createClientInterpState,
+  interpolateClientState
+} from './net/snapshot';
 import { assetManager } from './render/assets';
 import { Renderer } from './render/renderer';
 import './styles.css';
@@ -84,6 +91,96 @@ let detachAchievements = attachAchievementWatcher(state, metaProfile, () => {
 let paused = false;
 let lastObservedPhase: GamePhase = state.phase;
 let runRecordedToMeta = false;
+let coopActive = false;
+let coopDraftCountdown: number | null = null;
+const coopInterp = createClientInterpState();
+let lastDraftSig = '';
+
+const coopClient = new CoopClient({
+  onWelcome: (playerId, roomCode) => {
+    state.localPlayerId = playerId;
+    dialogs.setCoopError(null);
+    if (window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', roomCode);
+      window.history.replaceState({}, '', url.toString());
+    }
+  },
+  onLobby: (lobby) => {
+    if (lobby.status === 'LOBBY') {
+      coopActive = false;
+      paused = false;
+      coopDraftCountdown = null;
+      dialogs.updateCoopLobby(lobby, coopClient.playerId);
+    } else {
+      coopActive = true;
+      dialogs.closeCoopLobby();
+    }
+  },
+  onMapInit: (payload) => {
+    coopActive = true;
+    state = applyMapInitToState(
+      state.coopMode ? state : null,
+      payload,
+      coopClient.playerId ?? payload.coopPlayers[0]?.id ?? 'p-0'
+    );
+    reattachWatchers();
+    runRecordedToMeta = false;
+    paused = false;
+    lastDraftSig = '';
+    input.reset();
+    dialogs.closeCoopLobby();
+  },
+  onSnapshot: (snapshot) => {
+    if (!coopActive || !state.coopMode) return;
+    coopDraftCountdown = snapshot.draftCountdown;
+    applySnapshotToClientState(
+      state,
+      snapshot,
+      coopInterp,
+      coopClient.playerId ?? state.localPlayerId ?? state.player.id ?? 'p-0'
+    );
+    syncPhaseDialogs();
+    if (state.phase === 'MORNING_DRAFT' && dialogs.isDraftOpen) {
+      const local = state.player;
+      const sig = `${local.draftReady ? 1 : 0}:${state.draftCards.map((c) => c.id).join(',')}:${Math.ceil(coopDraftCountdown ?? -1)}:${(state.players ?? []).filter((p) => p.draftReady).length}`;
+      if (sig !== lastDraftSig) {
+        lastDraftSig = sig;
+        dialogs.refreshDraft(state, coopDraftCountdown);
+      }
+    }
+    if (state.phase === 'DAY' && dialogs.isCampOpen) {
+      dialogs.refreshCamp(state);
+    }
+    if (
+      state.activeDayEventId &&
+      !dialogs.isEventOpen &&
+      (!state.activeDayEventOwnerId || state.activeDayEventOwnerId === coopClient.playerId)
+    ) {
+      const ev = state.map.dayEvents.find((d) => d.id === state.activeDayEventId);
+      if (ev) {
+        dialogs.showDayEvent(state, ev);
+      }
+    } else if (!state.activeDayEventId && dialogs.isEventOpen) {
+      dialogs.closeDayEvent();
+    }
+  },
+  onError: (message) => {
+    dialogs.setCoopError(message);
+  },
+  onDisconnect: (reason) => {
+    if (coopActive) {
+      dialogs.showCoopLobby({
+        prefillCode: coopClient.roomCode ?? undefined,
+        serverConfigured: coopClient.isConfigured(),
+        serverUrl: coopClient.getServerUrl(),
+        defaultTrainerId: metaProfile.selectedTrainerId
+      });
+    }
+    dialogs.setCoopError(reason);
+    coopActive = false;
+  }
+});
 
 function reattachWatchers(): void {
   detachAudio();
@@ -138,6 +235,10 @@ const dialogs = new DialogsController({
     soundEngine.playUiClick();
     paused = false;
     input.reset();
+    if (coopActive) {
+      coopClient.sendAction({ type: 'pick_card', cardId });
+      return;
+    }
     pickDraftCard(state, cardId);
     syncPhaseDialogs();
   },
@@ -145,20 +246,36 @@ const dialogs = new DialogsController({
     soundEngine.playUpgrade();
     paused = false;
     input.reset();
+    if (coopActive) {
+      coopClient.sendAction({ type: 'pick_relic', relicId });
+      return;
+    }
     pickDraftRelic(state, relicId);
     syncPhaseDialogs();
   },
   onRerollDraft: () => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'reroll_draft' });
+      return;
+    }
     if (rerollMorningDraft(state)) {
       dialogs.refreshDraft(state);
     }
   },
   onBanishSpecies: (speciesId) => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'banish_species', speciesId });
+      return;
+    }
     if (banishDraftSpecies(state, speciesId)) {
       dialogs.refreshDraft(state);
     }
   },
   onSkipDraft: () => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'skip_draft' });
+      return;
+    }
     if (skipMorningDraft(state)) {
       dialogs.closeDraft();
       paused = false;
@@ -167,10 +284,20 @@ const dialogs = new DialogsController({
     }
   },
   onResolveEvent: (optionId) => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'resolve_event', optionId });
+      input.reset();
+      return;
+    }
     resolveDayEventOption(state, optionId);
     input.reset();
   },
   onBuyCampUpgrade: (id) => {
+    if (coopActive) {
+      soundEngine.playUpgrade();
+      coopClient.sendAction({ type: 'buy_camp', id });
+      return;
+    }
     if (buyCampUpgrade(state, id)) {
       soundEngine.playUpgrade();
       dialogs.refreshCamp(state);
@@ -178,6 +305,11 @@ const dialogs = new DialogsController({
     }
   },
   onRepairCamp: () => {
+    if (coopActive) {
+      soundEngine.playUpgrade();
+      coopClient.sendAction({ type: 'repair_camp' });
+      return;
+    }
     if (repairCamp(state)) {
       soundEngine.playUpgrade();
       dialogs.refreshCamp(state);
@@ -195,6 +327,10 @@ const dialogs = new DialogsController({
     startFreshRun();
   },
   onReturnToTitle: () => {
+    if (coopActive) {
+      coopClient.disconnect(true);
+      coopActive = false;
+    }
     paused = false;
     input.reset();
     state = createNewGame(undefined, makeRunOptions());
@@ -204,6 +340,10 @@ const dialogs = new DialogsController({
     dialogs.showTitle(getSavedRunSummary(), metaProfile);
   },
   onContinueEndless: () => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'continue_endless' });
+      return;
+    }
     if (continueIntoEndless(state)) {
       paused = false;
       input.reset();
@@ -268,6 +408,50 @@ const dialogs = new DialogsController({
   onResetTips: () => {
     resetDismissedTips(settings);
     saveSettings(settings);
+  },
+  onOpenCoop: () => {
+    dialogs.showCoopLobby({
+      serverConfigured: coopClient.isConfigured(),
+      serverUrl: coopClient.getServerUrl(),
+      defaultTrainerId: metaProfile.selectedTrainerId
+    });
+  },
+  onCoopCreateRoom: (name, trainerId, serverUrl) => {
+    if (serverUrl) coopClient.setServerUrl(serverUrl);
+    void coopClient.createRoom(name, trainerId).catch((err: unknown) => {
+      dialogs.setCoopError(err instanceof Error ? err.message : 'Failed to create room.');
+    });
+  },
+  onCoopJoinRoom: (code, name, trainerId, serverUrl) => {
+    if (serverUrl) coopClient.setServerUrl(serverUrl);
+    void coopClient.joinRoom(code, name, trainerId).catch((err: unknown) => {
+      dialogs.setCoopError(err instanceof Error ? err.message : 'Failed to join room.');
+    });
+  },
+  onCoopUpdateLobby: (patch) => {
+    coopClient.updateLobby(patch);
+  },
+  onCoopStartGame: () => {
+    coopClient.startGame();
+  },
+  onCoopLeaveRoom: () => {
+    coopClient.disconnect(true);
+    coopActive = false;
+    paused = false;
+    if (window.history?.replaceState) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+    }
+    state = createNewGame(undefined, makeRunOptions());
+    reattachWatchers();
+    lastObservedPhase = 'TITLE';
+    dialogs.showTitle(getSavedRunSummary(), metaProfile);
+  },
+  onCoopReturnToLobby: () => {
+    if (coopActive) {
+      coopClient.sendAction({ type: 'return_to_lobby' });
+    }
   }
 });
 
@@ -289,10 +473,12 @@ const input = new InputManager(canvas, renderer.camera, renderer.viewport, {
     if (dialogs.isPauseOpen) {
       dialogs.closePause();
     } else {
-      paused = true;
       input.reset();
-      saveRunToStorage(state);
-      dialogs.showPause();
+      if (!coopActive) {
+        paused = true;
+        saveRunToStorage(state);
+      }
+      dialogs.showPause(coopActive);
     }
   },
   onToggleCampModal: () => {
@@ -321,10 +507,12 @@ const hud = new HudController({
   onStartNight: () => input.triggerStartNight(),
   onPause: () => {
     if (state.phase === 'DAY' || state.phase === 'DUSK' || state.phase === 'NIGHT' || state.phase === 'DAWN') {
-      paused = true;
       input.reset();
-      saveRunToStorage(state);
-      dialogs.showPause();
+      if (!coopActive) {
+        paused = true;
+        saveRunToStorage(state);
+      }
+      dialogs.showPause(coopActive);
     }
   },
   onDash: () => input.triggerDash(),
@@ -346,18 +534,20 @@ function syncPhaseDialogs(): void {
   }
   if (state.phase === 'MORNING_DRAFT') {
     paused = false;
-    if (state.day > 1 || state.companions.length > 0) {
+    if (!coopActive && (state.day > 1 || state.companions.length > 0)) {
       saveRunToStorage(state);
     }
     dialogs.showDraft(state);
+  } else if (state.phase === 'DAY' && dialogs.isDraftOpen) {
+    dialogs.closeDraft();
   } else if (state.phase === 'VICTORY') {
     paused = false;
-    clearSavedRun();
+    if (!coopActive) clearSavedRun();
     soundEngine.playVictory();
     dialogs.showVictory(state);
   } else if (state.phase === 'GAME_OVER') {
     paused = false;
-    clearSavedRun();
+    if (!coopActive) clearSavedRun();
     soundEngine.playGameOver();
     const reward = !runRecordedToMeta ? recordRunToMeta(metaProfile, state) : null;
     if (reward) {
@@ -370,6 +560,7 @@ function syncPhaseDialogs(): void {
 
 document.addEventListener('visibilitychange', () => {
   if (
+    !coopActive &&
     document.visibilityState === 'hidden' &&
     !paused &&
     (state.phase === 'DAY' || state.phase === 'DUSK' || state.phase === 'NIGHT' || state.phase === 'DAWN')
@@ -381,9 +572,19 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// Show initial title modal (with Continue button if a valid save exists)
+// Show initial title modal (or jump straight to Co-op Lobby if opened via ?room=CODE invite link)
 dialogs.syncSettings(settings);
-dialogs.showTitle(getSavedRunSummary(), metaProfile);
+const urlRoomCode = new URLSearchParams(window.location.search).get('room');
+if (urlRoomCode && /^[A-Za-z0-9]{4}$/.test(urlRoomCode.trim())) {
+  dialogs.showCoopLobby({
+    prefillCode: urlRoomCode.trim().toUpperCase(),
+    serverConfigured: coopClient.isConfigured(),
+    serverUrl: coopClient.getServerUrl(),
+    defaultTrainerId: metaProfile.selectedTrainerId
+  });
+} else {
+  dialogs.showTitle(getSavedRunSummary(), metaProfile);
+}
 
 // Load optional external AssetGen manifest (no-op fallback if empty or absent)
 void assetManager.loadManifest('./assets/manifest.json').then((manifest) => {
@@ -402,15 +603,27 @@ function frame(now: number): void {
   const clampedDt = Math.min(0.05, Math.max(0, rawDt));
 
   const simPaused =
-    paused ||
-    dialogs.isPauseOpen ||
-    dialogs.isCampOpen ||
-    dialogs.isEventOpen ||
-    dialogs.isSettingsOpen;
+    !coopActive &&
+    (paused ||
+      dialogs.isPauseOpen ||
+      dialogs.isCampOpen ||
+      dialogs.isEventOpen ||
+      dialogs.isSettingsOpen);
 
   soundEngine.setMusicPhase(state.phase, simPaused);
 
-  if (!simPaused) {
+  if (coopActive) {
+    if (
+      state.phase === 'DAY' ||
+      state.phase === 'DUSK' ||
+      state.phase === 'NIGHT' ||
+      state.phase === 'DAWN'
+    ) {
+      const inp = input.consumeInput();
+      coopClient.sendInput(inp);
+    }
+    interpolateClientState(state, coopInterp, clampedDt);
+  } else if (!simPaused) {
     if (state.hitstopTimer > 0 && !settings.reducedMotion) {
       state.hitstopTimer = Math.max(0, state.hitstopTimer - clampedDt);
     } else {
@@ -443,7 +656,7 @@ function frame(now: number): void {
     reducedMotion: settings.reducedMotion,
     colorBlindGlyphs: settings.colorBlindGlyphs
   });
-  hud.update(state);
+  hud.update(state, coopActive ? { roomCode: coopClient.roomCode, rttMs: coopClient.rttMs } : undefined);
   hud.setTip(
     !simPaused && (state.phase === 'DAY' || state.phase === 'NIGHT')
       ? selectNextTip(state, settings)

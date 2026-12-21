@@ -20,6 +20,7 @@ import {
   getCoreElements,
   getElementMeta
 } from './registry';
+import { getAlivePlayers, grantBurstToPlayers, healAllAlivePlayers } from '../engine/coop';
 import { acquireEffect, acquireFloatingText, acquireProjectile } from '../engine/pool';
 import type { AbilitySpec, CampStructure, GameState, Modifier, StatId } from '../engine/types';
 
@@ -1496,7 +1497,7 @@ export function registerDefaultContent(): void {
     ],
     hooks: {
       onRevive: (state) => {
-        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 15);
+        healAllAlivePlayers(state, 15);
       }
     }
   });
@@ -1509,7 +1510,7 @@ export function registerDefaultContent(): void {
     modifiers: [{ source: 'relic:wind_cloak', stat: 'dashCooldown', mult: 0.75 }],
     hooks: {
       onDash: (state) => {
-        state.burstCharge = Math.min(state.burstMax, state.burstCharge + 5);
+        grantBurstToPlayers(state, 5);
       }
     }
   });
@@ -1533,9 +1534,7 @@ export function registerDefaultContent(): void {
     ],
     hooks: {
       onKill: (state) => {
-        if (state.player.hp > 0) {
-          state.player.hp = Math.min(state.player.maxHp, state.player.hp + 1);
-        }
+        healAllAlivePlayers(state, 1);
       }
     }
   });
@@ -1801,7 +1800,7 @@ export function registerDefaultContent(): void {
         pushText(state, '+20% SQUAD DMG!', ev.x, ev.y, 58, '#ff9c6e', 1.2, 1.3);
       } else if (optionId === 'aegis') {
         state.camp.shield = Math.min(state.camp.maxHp * 0.6, state.camp.shield + 45);
-        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 35);
+        healAllAlivePlayers(state, 35);
         pushText(state, '+45 SHIELD · +35 HP', ev.x, ev.y, 58, '#8fd2ff', 1.2, 1.3);
       }
     }
@@ -1841,7 +1840,7 @@ export function registerDefaultContent(): void {
           state.relics.push(picked.id);
           pushText(state, `RELIC: ${picked.name}!`, ev.x, ev.y, 58, '#ffe066', 1.2, 1.35);
         } else {
-          state.burstCharge = Math.min(state.burstMax, state.burstCharge + 50);
+          grantBurstToPlayers(state, 50);
           pushText(state, '+50% BURST!', ev.x, ev.y, 58, '#ffe066', 1.15, 1.2);
         }
       } else if (optionId === 'trade_essence') {
@@ -1899,8 +1898,10 @@ export function registerDefaultContent(): void {
     ],
     onResolveOption: (state, ev, optionId) => {
       if (optionId === 'aid') {
-        state.burstCharge = Math.min(state.burstMax, state.burstCharge + 40);
-        state.player.hp = state.player.maxHp;
+        grantBurstToPlayers(state, 40);
+        for (const p of getAlivePlayers(state)) {
+          p.hp = p.maxHp;
+        }
         for (const c of state.companions) {
           c.fainted = false;
           c.hp = c.maxHp;
@@ -1933,7 +1934,7 @@ export function registerDefaultContent(): void {
     spawnWeight: 2,
     ringColor: '#8ff0a4',
     onCollect: (state, p) => {
-      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 25);
+      healAllAlivePlayers(state, 25);
       for (const c of state.companions) {
         if (c.fainted) continue;
         c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.3));
@@ -1949,7 +1950,7 @@ export function registerDefaultContent(): void {
     ringColor: '#fff08a',
     onCollect: (state, p, mods) => {
       const essGain = Math.round(10 * Math.max(0, evalGlobalStat(1, 'essenceGain', mods)));
-      state.burstCharge = Math.min(state.burstMax, state.burstCharge + 25);
+      grantBurstToPlayers(state, 25);
       state.resources.essence += essGain;
       pushText(state, `+25% BURST · +${essGain} ESS`, p.x, p.y, 36, '#fff08a', 1.08, 1.1);
     }

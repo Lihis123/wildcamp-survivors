@@ -5,16 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
+    "dev:server": "wrangler dev --port 8787",
+    "deploy:server": "wrangler deploy",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
+    "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "sim": "node scripts/sim.mjs"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.1"
   }
 }

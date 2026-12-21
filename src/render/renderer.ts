@@ -1,4 +1,5 @@
 import { hasAnyAffordableCampAction } from '../engine/camp';
+import { COOP_REVIVE_RADIUS, getAlivePlayers, getAllPlayers, getLocalPlayer } from '../engine/coop';
 import { getBiomeDef, getEnemyDef } from '../content/index';
 import { getElementMeta } from '../engine/elements';
 import { getStatValue } from '../engine/modifiers';
@@ -10,6 +11,7 @@ import type {
   GameState,
   Obstacle,
   Pickup,
+  PlayerState,
   Projectile,
   Shrine
 } from '../engine/types';
@@ -284,34 +286,100 @@ export class Renderer {
       drawPortal(ctx, sp.x, sp.y, portal, zoom, state.time, colorBlindGlyphs);
     }
 
-    if (state.rallyPoint) {
-      const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
-      const pulse = 1 + Math.sin(state.time * 6) * 0.08;
-      ctx.save();
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = Math.max(2, 2.8 * zoom);
-      ctx.setLineDash([6 * zoom, 5 * zoom]);
-      ctx.beginPath();
-      ctx.ellipse(rp.x, rp.y, 48 * pulse * zoom, 48 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Focus target reticle on ground
-    if (state.focusTargetId) {
-      const target = state.enemies.find((e) => e.id === state.focusTargetId && e.hp > 0);
-      if (target) {
-        const tp = worldToScreen(target.x, target.y, 0, cam, vp);
-        const pulse = 1 + Math.sin(state.time * 10) * 0.1;
-        const rx = (target.radius + 14) * pulse * zoom;
-        const ry = rx * GROUND_TILT;
+    // Per-player Rally Beacons & Focus reticles
+    const allPlayers = getAllPlayers(state);
+    if (state.coopMode) {
+      for (const pl of allPlayers) {
+        const ringColor = pl.color ?? '#ffd166';
+        if (pl.rallyPoint) {
+          const rp = worldToScreen(pl.rallyPoint.x, pl.rallyPoint.y, 0, cam, vp);
+          const pulse = 1 + Math.sin(state.time * 6) * 0.08;
+          ctx.save();
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = Math.max(2, 2.6 * zoom);
+          ctx.setLineDash([6 * zoom, 5 * zoom]);
+          ctx.beginPath();
+          ctx.ellipse(rp.x, rp.y, 48 * pulse * zoom, 48 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (pl.focusTargetId) {
+          const target = state.enemies.find((e) => e.id === pl.focusTargetId && e.hp > 0);
+          if (target) {
+            const tp = worldToScreen(target.x, target.y, 0, cam, vp);
+            const pulse = 1 + Math.sin(state.time * 10) * 0.1;
+            const rx = (target.radius + 14) * pulse * zoom;
+            const ry = rx * GROUND_TILT;
+            ctx.save();
+            ctx.strokeStyle = ringColor;
+            ctx.lineWidth = Math.max(2.2, 3.0 * zoom);
+            ctx.beginPath();
+            ctx.ellipse(tp.x, tp.y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        // Colored player ring & revive aura
+        const pp = worldToScreen(pl.x, pl.y, 0, cam, vp);
+        if (pl.downed) {
+          const pulse = 1 + Math.sin(state.time * 8) * 0.06;
+          ctx.save();
+          ctx.strokeStyle = (pl.reviveProgress ?? 0) > 0 ? '#8ff0a4' : '#ff6b6b';
+          ctx.lineWidth = Math.max(2.5, 3.2 * zoom);
+          ctx.setLineDash([8 * zoom, 6 * zoom]);
+          ctx.beginPath();
+          ctx.ellipse(
+            pp.x,
+            pp.y,
+            COOP_REVIVE_RADIUS * pulse * zoom,
+            COOP_REVIVE_RADIUS * pulse * GROUND_TILT * zoom,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.strokeStyle = ringColor;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = Math.max(1.8, 2.4 * zoom);
+          ctx.beginPath();
+          ctx.ellipse(pp.x, pp.y, (pl.radius + 7) * zoom, (pl.radius + 7) * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    } else {
+      if (state.rallyPoint) {
+        const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
+        const pulse = 1 + Math.sin(state.time * 6) * 0.08;
         ctx.save();
-        ctx.strokeStyle = '#ff5f6d';
-        ctx.lineWidth = Math.max(2.2, 3.2 * zoom);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = Math.max(2, 2.8 * zoom);
+        ctx.setLineDash([6 * zoom, 5 * zoom]);
         ctx.beginPath();
-        ctx.ellipse(tp.x, tp.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(rp.x, rp.y, 48 * pulse * zoom, 48 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      }
+
+      // Focus target reticle on ground
+      if (state.focusTargetId) {
+        const target = state.enemies.find((e) => e.id === state.focusTargetId && e.hp > 0);
+        if (target) {
+          const tp = worldToScreen(target.x, target.y, 0, cam, vp);
+          const pulse = 1 + Math.sin(state.time * 10) * 0.1;
+          const rx = (target.radius + 14) * pulse * zoom;
+          const ry = rx * GROUND_TILT;
+          ctx.save();
+          ctx.strokeStyle = '#ff5f6d';
+          ctx.lineWidth = Math.max(2.2, 3.2 * zoom);
+          ctx.beginPath();
+          ctx.ellipse(tp.x, tp.y, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
@@ -377,9 +445,9 @@ export class Renderer {
       const sp = worldToScreen(p.x, p.y, 0, cam, vp);
       drawGroundShadow(ctx, sp.x, sp.y, 14, 10, zoom, 0.32);
     }
-    {
-      const sp = worldToScreen(state.player.x, state.player.y, 0, cam, vp);
-      drawGroundShadow(ctx, sp.x, sp.y, state.player.radius * 1.15, state.player.z, zoom, 0.38);
+    for (const pl of allPlayers) {
+      const sp = worldToScreen(pl.x, pl.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, pl.radius * 1.15, pl.z, zoom, pl.downed ? 0.2 : 0.38);
     }
     for (const c of state.companions) {
       const sp = worldToScreen(c.x, c.y, 0, cam, vp);
@@ -419,15 +487,16 @@ export class Renderer {
       }
     };
 
+    const localPlayer = getLocalPlayer(state);
     for (const obs of state.map.obstacles) {
       if (obs.kind === 'pond') continue;
       const sp = worldToScreen(obs.x, obs.y, 0, cam, vp);
       if (sp.x < -160 || sp.x > vp.width + 160 || sp.y < -180 || sp.y > vp.height + 200) continue;
-      // Fade obstacle slightly if trainer stands directly behind its tall silhouette
+      // Fade obstacle slightly if local trainer stands directly behind its tall silhouette
       const behindObs =
-        state.player.y < obs.y &&
-        state.player.y > obs.y - obs.height * 1.35 &&
-        Math.abs(state.player.x - obs.x) < obs.radius * 1.5;
+        localPlayer.y < obs.y &&
+        localPlayer.y > obs.y - obs.height * 1.35 &&
+        Math.abs(localPlayer.x - obs.x) < obs.radius * 1.5;
       pushCmd('obstacle', obs.y, sp.x, sp.y, obs, behindObs ? 0.52 : 1);
     }
 
@@ -455,14 +524,21 @@ export class Renderer {
       pushCmd('pickup', p.y, sp.x, sp.y, p);
     }
 
-    if (state.rallyPoint) {
+    if (state.coopMode) {
+      for (const pl of allPlayers) {
+        if (pl.rallyPoint) {
+          const rp = worldToScreen(pl.rallyPoint.x, pl.rallyPoint.y, 0, cam, vp);
+          pushCmd('rallyFlag', pl.rallyPoint.y, rp.x, rp.y, pl.color ?? '#ffd166');
+        }
+      }
+    } else if (state.rallyPoint) {
       const rp = worldToScreen(state.rallyPoint.x, state.rallyPoint.y, 0, cam, vp);
-      pushCmd('rallyFlag', state.rallyPoint.y, rp.x, rp.y, null);
+      pushCmd('rallyFlag', state.rallyPoint.y, rp.x, rp.y, '#ffd166');
     }
 
-    {
-      const sp = worldToScreen(state.player.x, state.player.y, state.player.z, cam, vp);
-      pushCmd('player', state.player.y, sp.x, sp.y, state.player);
+    for (const pl of allPlayers) {
+      const sp = worldToScreen(pl.x, pl.y, pl.z, cam, vp);
+      pushCmd('player', pl.y, sp.x, sp.y, pl, pl.downed ? 0.58 : 1);
     }
 
     for (const c of state.companions) {
@@ -533,7 +609,7 @@ export class Renderer {
           ctx.moveTo(cmd.sx, cmd.sy);
           ctx.lineTo(cmd.sx, cmd.sy - 36 * zoom);
           ctx.stroke();
-          ctx.fillStyle = '#ffd166';
+          ctx.fillStyle = (typeof cmd.ref === 'string' && cmd.ref) || '#ffd166';
           ctx.beginPath();
           ctx.moveTo(cmd.sx, cmd.sy - 36 * zoom);
           ctx.lineTo(cmd.sx + 18 * zoom, cmd.sy - 29 * zoom);
@@ -542,9 +618,49 @@ export class Renderer {
           ctx.fill();
           ctx.restore();
           break;
-        case 'player':
-          drawPlayer25D(ctx, cmd.sx, cmd.sy, state.player, zoom, state.trainerId, this.assets);
+        case 'player': {
+          const pl = cmd.ref as PlayerState;
+          ctx.save();
+          if (cmd.alpha < 1) ctx.globalAlpha = cmd.alpha;
+          drawPlayer25D(ctx, cmd.sx, cmd.sy, pl, zoom, pl.trainerId ?? state.trainerId, this.assets);
+          ctx.restore();
+          if (state.coopMode) {
+            const nameLabel = pl.downed ? `${pl.name ?? 'Trainer'} · DOWN` : (pl.name ?? 'Trainer');
+            const badgeY = cmd.sy - (pl.height + 24) * zoom;
+            ctx.save();
+            ctx.font = `700 ${Math.max(10, Math.round(11 * zoom))}px system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const textW = ctx.measureText(nameLabel).width + 12;
+            ctx.fillStyle = 'rgba(12, 16, 24, 0.78)';
+            ctx.beginPath();
+            ctx.roundRect(cmd.sx - textW * 0.5, badgeY - 9, textW, 18, 9);
+            ctx.fill();
+            ctx.strokeStyle = pl.downed ? '#ff6b6b' : (pl.color ?? '#63e6be');
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = pl.downed ? '#ff9c9c' : '#f2f6ff';
+            ctx.fillText(nameLabel, cmd.sx, badgeY + 0.5);
+
+            if (pl.downed) {
+              const prog = Math.max(0, Math.min(1, pl.reviveProgress ?? 0));
+              const ringR = 16 * zoom;
+              ctx.strokeStyle = 'rgba(255, 107, 107, 0.55)';
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.arc(cmd.sx, cmd.sy - 14 * zoom, ringR, 0, Math.PI * 2);
+              ctx.stroke();
+              if (prog > 0) {
+                ctx.strokeStyle = '#8ff0a4';
+                ctx.beginPath();
+                ctx.arc(cmd.sx, cmd.sy - 14 * zoom, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + prog * Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+            ctx.restore();
+          }
           break;
+        }
         case 'companion':
           drawCompanion25D(
             ctx,
@@ -625,9 +741,15 @@ export class Renderer {
     }
     ctx.restore();
 
-    // 7. Offscreen edge pointers (Camp during Day when far, Active Portals during Dusk/Night, Boss)
-    if (state.phase === 'DAY' && Math.hypot(state.player.x, state.player.y) > 420) {
+    // 7. Offscreen edge pointers (Camp during Day when far, Downed teammates, Active Portals, Boss)
+    if (state.phase === 'DAY' && Math.hypot(localPlayer.x, localPlayer.y) > 420) {
       this.drawEdgePointer(0, 0, '#ffd166', 'CAMP');
+    }
+    if (state.coopMode) {
+      for (const pl of allPlayers) {
+        if (pl === localPlayer || !pl.downed) continue;
+        this.drawEdgePointer(pl.x, pl.y, '#ff6b6b', 'REVIVE!');
+      }
     }
     if (state.phase === 'DAY') {
       for (const s of state.map.shrines) {
@@ -720,8 +842,10 @@ export class Renderer {
       }
     }
 
-    // Trainer & companions
-    punchLight(state.player.x, state.player.y, 18, 210, 0.95);
+    // Trainers & companions
+    for (const pl of getAlivePlayers(state)) {
+      punchLight(pl.x, pl.y, 18, 210, 0.95);
+    }
     for (const c of state.companions) {
       if (c.fainted) continue;
       punchLight(c.x, c.y, 16, getElementMeta(c.element).emitsLight ? 155 : 110, 0.82);

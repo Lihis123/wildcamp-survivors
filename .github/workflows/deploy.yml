@@ -31,6 +31,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+        env:
+          VITE_COOP_SERVER_URL: https://wildcamp-survivors-coop.ville-mannermaa.workers.dev
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

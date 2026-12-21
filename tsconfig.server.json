@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "vite/client"],
+    "lib": ["ES2022", "WebWorker"]
+  },
+  "include": ["server", "src/engine", "src/content", "src/net"],
+  "exclude": [
+    "src/**/__tests__/**",
+    "src/net/client.ts",
+    "src/engine/save.ts",
+    "src/engine/settings.ts"
+  ]
+}

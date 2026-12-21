@@ -1485,3 +1485,232 @@ body.reduced-motion *::after {
   object-fit: contain;
   flex-shrink: 0;
 }
+
+/* Co-op Multiplayer Lobby & HUD */
+.btn-coop-cta {
+  border-color: rgba(99, 230, 190, 0.55);
+  color: #a8f9df;
+}
+
+.coop-squad-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-block-start: 0.25rem;
+  pointer-events: none;
+}
+
+.coop-squad-strip[hidden] {
+  display: none;
+}
+
+.coop-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(12, 16, 26, 0.78);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.coop-pill.is-downed {
+  border-color: #ff6b6b;
+  color: #ff9c9c;
+  animation: coopPulse 1s ease-in-out infinite alternate;
+}
+
+.coop-pill.is-offline {
+  opacity: 0.55;
+}
+
+.coop-pill-dot {
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.coop-pill-bar {
+  inline-size: 3rem;
+  block-size: 0.36rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.coop-pill-fill {
+  block-size: 100%;
+  background: #63e6be;
+}
+
+.coop-meta-badge {
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(12, 16, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes coopPulse {
+  from { box-shadow: 0 0 0 rgba(255, 107, 107, 0.1); }
+  to { box-shadow: 0 0 10px rgba(255, 107, 107, 0.55); }
+}
+
+.modal-coop {
+  inline-size: min(34rem, 94vw);
+}
+
+.coop-error {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 95, 109, 0.16);
+  border: 1px solid rgba(255, 95, 109, 0.55);
+  color: #ffb3b8;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.coop-error[hidden],
+.coop-landing[hidden],
+.coop-room-view[hidden],
+.coop-server-note[hidden],
+.draft-waiting[hidden] {
+  display: none;
+}
+
+.coop-landing,
+.coop-room-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.coop-form-grid,
+.coop-host-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.coop-server-note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.65);
+  border: 1px solid var(--border);
+}
+
+.coop-actions-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: stretch;
+}
+
+.coop-actions-split > .btn-primary {
+  flex: 1 1 9rem;
+}
+
+.coop-join-row {
+  display: flex;
+  gap: 0.4rem;
+  flex: 1 1 11rem;
+}
+
+.coop-join-row input {
+  inline-size: 5.5rem;
+  text-align: center;
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  padding: 0.5rem 0.4rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #141c2b;
+  color: var(--text);
+}
+
+.coop-code-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(12, 16, 26, 0.72);
+  border: 1px solid rgba(99, 230, 190, 0.42);
+}
+
+.coop-code-display {
+  font-size: 1.75rem;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: #8bf5d4;
+  font-variant-numeric: tabular-nums;
+}
+
+.coop-share-btns {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.coop-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.coop-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.68);
+  border: 1px solid var(--border);
+}
+
+.coop-player-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.coop-player-swatch {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.coop-player-badges {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.draft-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: rgba(99, 230, 190, 0.12);
+  border: 1px solid rgba(99, 230, 190, 0.45);
+  color: #b7fce5;
+  text-align: center;
+}

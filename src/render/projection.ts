@@ -1,3 +1,4 @@
+import { getLocalPlayer } from '../engine/coop';
 import type { GameState, Vec2 } from '../engine/types';
 
 export const GROUND_TILT = 0.72;
@@ -40,15 +41,16 @@ export function updateCamera(
   const targetZoom = computeTargetZoom(vp.width, vp.height);
   cam.zoom += (targetZoom - cam.zoom) * Math.min(1, dt * 6);
 
-  let targetX = state.player.x;
-  let targetY = state.player.y;
+  const focusPlayer = getLocalPlayer(state);
+  let targetX = focusPlayer.x;
+  let targetY = focusPlayer.y;
 
   if (state.phase === 'TITLE' || state.phase === 'MORNING_DRAFT') {
     targetX = 0;
     targetY = 30;
   } else {
     // Gently pull camera toward camp when trainer is close so camp stays framed
-    const distCamp = Math.hypot(state.player.x, state.player.y);
+    const distCamp = Math.hypot(focusPlayer.x, focusPlayer.y);
     if (distCamp < 320) {
       const bias = 0.22 * (1 - distCamp / 320);
       targetX *= 1 - bias;

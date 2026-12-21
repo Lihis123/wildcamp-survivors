@@ -7,14 +7,24 @@ import {
   DRAFT_SKIP_TIMBER,
   MAX_BANISHES_PER_RUN,
   applyDraftCard,
+  autoCompletePendingDrafts,
   banishDraftSpecies,
+  banishDraftSpeciesForPlayer,
   generateDraftRelics,
+  generateDraftRelicsForPlayer,
   generateMorningDraft,
+  generateMorningDraftForPlayer,
   getDraftRerollCost,
+  getDraftRerollCostForPlayer,
+  pickDraftCardForPlayer,
   pickDraftRelic,
+  pickDraftRelicForPlayer,
   rerollMorningDraft,
-  skipMorningDraft
+  rerollMorningDraftForPlayer,
+  skipMorningDraft,
+  skipMorningDraftForPlayer
 } from './cards';
+import { PLAYER_COLORS, createCoopPlayerState, type CoopPlayerInit } from './coop';
 import { generateDynamicMap } from './mapGen';
 import { collectActiveModifiers } from './modifiers';
 import { acquireEffect } from './pool';
@@ -51,6 +61,7 @@ import type {
   InputState,
   MetaPerkId,
   Modifier,
+  PlayerState,
   RelicId,
   TrainerId
 } from './types';
@@ -59,6 +70,7 @@ export interface NewGameOptions {
   trainerId?: TrainerId;
   heatLevel?: number;
   isDailyRun?: boolean;
+  coopPlayers?: CoopPlayerInit[];
   unlockedPerks?: readonly MetaPerkId[];
   unlockedSpeciesIds?: readonly string[];
   unlockedRelicIds?: readonly RelicId[];
@@ -84,17 +96,24 @@ export {
   PICKUP_COLLECT_PADDING,
   addFloatingText,
   addHitstop,
+  autoCompletePendingDrafts,
   banishDraftSpecies,
+  banishDraftSpeciesForPlayer,
   continueIntoEndless,
   getDraftRerollCost,
+  getDraftRerollCostForPlayer,
+  pickDraftCardForPlayer,
   pickDraftRelic,
+  pickDraftRelicForPlayer,
   rerollMorningDraft,
+  rerollMorningDraftForPlayer,
   resolveDayEventOption,
   skipMorningDraft,
+  skipMorningDraftForPlayer,
   spawnBurstParticles,
   triggerSynergyBurst
 };
-export type { FloatingTextOptions, SimulationSystem };
+export type { CoopPlayerInit, FloatingTextOptions, SimulationSystem };
 
 export function createEmptyInput(): InputState {
   return {
@@ -148,23 +167,53 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
     }
   }
 
-  return {
-    runSeed,
-    trainerId,
-    heatLevel,
-    endlessMode: false,
-    victoryReached: false,
-    isDailyRun,
-    unlockedSpeciesIds: options.unlockedSpeciesIds ? [...options.unlockedSpeciesIds] : undefined,
-    unlockedRelicIds: options.unlockedRelicIds ? [...options.unlockedRelicIds] : undefined,
-    unlockedBiomeIds: options.unlockedBiomeIds ? [...options.unlockedBiomeIds] : undefined,
-    day: 1,
-    phase: 'TITLE',
-    phaseTimer: 0,
-    phaseDuration: 0,
-    time: 0,
-    camp,
-    player: {
+  const coopList = options.coopPlayers && options.coopPlayers.length > 0 ? options.coopPlayers : null;
+  let coopMode = false;
+  let players: PlayerState[] | undefined;
+  let primaryPlayer: PlayerState;
+
+  if (coopList) {
+    coopMode = true;
+    players = [];
+    const seenRelics = new Set(relics);
+    for (let i = 0; i < coopList.length; i++) {
+      const init = coopList[i];
+      const def = getTrainerDef(init.trainerId) ?? trainerDef;
+      if (i > 0 && def) {
+        timber += Math.round((def.startingTimber ?? 0) * 0.5);
+        essence += Math.round((def.startingEssence ?? 0) * 0.5);
+        if (def.startingCampMaxHp) {
+          camp.maxHp += Math.round(def.startingCampMaxHp * 0.5);
+          camp.hp = camp.maxHp;
+        }
+        if (def.startingCampShield) {
+          camp.shield += Math.round(def.startingCampShield * 0.5);
+        }
+        if (def.startingRelics) {
+          for (const r of def.startingRelics) {
+            if (!seenRelics.has(r)) {
+              seenRelics.add(r);
+              relics.push(r);
+            }
+          }
+        }
+        if (def.modifiers) {
+          for (const m of def.modifiers) {
+            modifiers.push({ ...m });
+          }
+        }
+      }
+      const pMaxHp = 100 + (def?.startingPlayerMaxHp ?? 0);
+      const spread =
+        coopList.length === 1 ? 0 : (i / (coopList.length - 1) - 0.5) * Math.PI * 0.7;
+      const px = Math.sin(spread) * (coopList.length === 1 ? 0 : 68);
+      const py = 95 + (coopList.length === 1 ? 0 : Math.cos(spread) * 26);
+      const color = init.color ?? PLAYER_COLORS[i % PLAYER_COLORS.length];
+      players.push(createCoopPlayerState(init.id, init.name, def?.id ?? 'ranger', color, pMaxHp, px, py));
+    }
+    primaryPlayer = players[0];
+  } else {
+    primaryPlayer = {
       x: 0,
       y: 95,
       z: 0,
@@ -185,7 +234,30 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
       dashDirX: 1,
       dashDirY: 0,
       statuses: []
-    },
+    };
+  }
+
+  return {
+    runSeed,
+    trainerId,
+    heatLevel,
+    endlessMode: false,
+    victoryReached: false,
+    isDailyRun,
+    coopMode: coopMode || undefined,
+    players,
+    activeDayEventOwnerId: null,
+    startNightVotes: coopMode ? [] : undefined,
+    unlockedSpeciesIds: options.unlockedSpeciesIds ? [...options.unlockedSpeciesIds] : undefined,
+    unlockedRelicIds: options.unlockedRelicIds ? [...options.unlockedRelicIds] : undefined,
+    unlockedBiomeIds: options.unlockedBiomeIds ? [...options.unlockedBiomeIds] : undefined,
+    day: 1,
+    phase: 'TITLE',
+    phaseTimer: 0,
+    phaseDuration: 0,
+    time: 0,
+    camp,
+    player: primaryPlayer,
     companions: [],
     enemies: [],
     projectiles: [],
@@ -235,10 +307,25 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
 }
 
 export function startRun(state: GameState): void {
-  const rng = mulberry32(hashSeed(state.runSeed, state.day * 997 + 3));
-  state.draftCards = generateMorningDraft(state, rng);
-  state.draftRelics = generateDraftRelics(state, rng);
-  state.draftRerollsUsed = 0;
+  if (state.coopMode && state.players && state.players.length > 0) {
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i];
+      const rng = mulberry32(hashSeed(state.runSeed, state.day * 997 + i * 131 + 3));
+      pl.draftCards = generateMorningDraftForPlayer(state, pl.id ?? '', rng);
+      pl.draftRelics = generateDraftRelicsForPlayer(state, pl.id ?? '', rng);
+      pl.draftRerollsUsed = 0;
+      pl.draftReady = false;
+    }
+    state.draftCards = state.player.draftCards ?? [];
+    state.draftRelics = state.player.draftRelics ?? [];
+    state.draftRerollsUsed = 0;
+    state.startNightVotes = [];
+  } else {
+    const rng = mulberry32(hashSeed(state.runSeed, state.day * 997 + 3));
+    state.draftCards = generateMorningDraft(state, rng);
+    state.draftRelics = generateDraftRelics(state, rng);
+    state.draftRerollsUsed = 0;
+  }
   state.phase = 'MORNING_DRAFT';
   state.phaseTimer = 0;
   state.phaseDuration = 0;
@@ -319,7 +406,8 @@ export function stepSimulation(
   state: GameState,
   input: InputState,
   dt: number,
-  systems: readonly SimulationSystem[] = DEFAULT_SIMULATION_SYSTEMS
+  systems: readonly SimulationSystem[] = DEFAULT_SIMULATION_SYSTEMS,
+  inputsByPlayer?: Record<string, InputState>
 ): void {
   state.time += dt;
 
@@ -332,6 +420,7 @@ export function stepSimulation(
 
   const ctx = {
     input,
+    inputsByPlayer,
     dt,
     mods,
     enemyGrid: sharedEnemyGrid

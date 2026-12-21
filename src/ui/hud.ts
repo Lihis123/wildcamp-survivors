@@ -1,5 +1,11 @@
 import { getRelicDef } from '../content/index';
 import { hasAnyAffordableCampAction } from '../engine/camp';
+import {
+  getAllPlayers,
+  getLocalPlayer,
+  getPlayerCompanions,
+  getStartNightVoteCounts
+} from '../engine/coop';
 import { getElementMeta } from '../engine/elements';
 import { computeActiveSynergies } from '../engine/synergies';
 import type { GameState } from '../engine/types';
@@ -65,6 +71,7 @@ export class HudController {
   private tipBanner = document.getElementById('hud-tip') as HTMLElement | null;
   private tipText = document.getElementById('hud-tip-text') as HTMLElement | null;
   private btnDismissTip = document.getElementById('btn-dismiss-tip') as HTMLButtonElement | null;
+  private coopSquadStrip = document.getElementById('hud-coop-squad') as HTMLElement | null;
   private activeTipId: string | null = null;
 
   private partySlots = new Map<string, PartySlotRefs>();
@@ -99,7 +106,7 @@ export class HudController {
     this.tipBanner.hidden = false;
   }
 
-  update(state: GameState): void {
+  update(state: GameState, coopMeta?: { roomCode: string | null; rttMs: number }): void {
     const showHud =
       state.phase === 'DAY' ||
       state.phase === 'DUSK' ||
@@ -108,10 +115,54 @@ export class HudController {
     this.root.hidden = !showHud;
     if (!showHud) return;
 
+    const localPlayer = getLocalPlayer(state);
+
     // Player & Camp bars
-    const pRatio = Math.max(0, Math.min(1, state.player.hp / state.player.maxHp));
+    const pRatio = Math.max(0, Math.min(1, localPlayer.hp / localPlayer.maxHp));
     this.playerBar.style.width = `${pRatio * 100}%`;
-    this.playerText.textContent = `${Math.ceil(state.player.hp)}/${state.player.maxHp}`;
+    this.playerText.textContent = localPlayer.downed
+      ? 'DOWNED!'
+      : `${Math.ceil(localPlayer.hp)}/${localPlayer.maxHp}`;
+
+    // Co-op teammate squad strip
+    if (this.coopSquadStrip) {
+      if (state.coopMode) {
+        this.coopSquadStrip.hidden = false;
+        this.coopSquadStrip.replaceChildren();
+        for (const pl of getAllPlayers(state)) {
+          const pill = document.createElement('div');
+          pill.className = 'coop-pill';
+          if (pl.downed) pill.classList.add('is-downed');
+          if (pl.connected === false) pill.classList.add('is-offline');
+          const dot = document.createElement('span');
+          dot.className = 'coop-pill-dot';
+          dot.style.backgroundColor = pl.color ?? '#63e6be';
+          const name = document.createElement('span');
+          name.textContent = pl.downed
+            ? `${pl.name ?? 'Trainer'} (DOWN)`
+            : (pl.name ?? 'Trainer');
+          const bar = document.createElement('div');
+          bar.className = 'coop-pill-bar';
+          const fill = document.createElement('div');
+          fill.className = 'coop-pill-fill';
+          fill.style.backgroundColor = pl.downed ? '#ff6b6b' : (pl.color ?? '#63e6be');
+          fill.style.width = `${Math.max(0, Math.min(100, (pl.hp / pl.maxHp) * 100))}%`;
+          bar.appendChild(fill);
+          pill.append(dot, name, bar);
+          this.coopSquadStrip.appendChild(pill);
+        }
+        if (coopMeta?.roomCode) {
+          const meta = document.createElement('span');
+          meta.className = 'coop-meta-badge';
+          meta.textContent = coopMeta.rttMs > 0
+            ? `ROOM ${coopMeta.roomCode} · ${coopMeta.rttMs}ms`
+            : `ROOM ${coopMeta.roomCode}`;
+          this.coopSquadStrip.appendChild(meta);
+        }
+      } else {
+        this.coopSquadStrip.hidden = true;
+      }
+    }
 
     this.campLabel.textContent = `CAMP Lv.${state.camp.level}`;
     const cRatio = Math.max(0, Math.min(1, state.camp.hp / state.camp.maxHp));
@@ -132,6 +183,13 @@ export class HudController {
       this.phaseBadge.dataset.phase = 'day';
       this.phaseTimer.textContent = formatTimer(state.phaseTimer);
       this.btnStartNight.hidden = false;
+      if (state.coopMode) {
+        const { votes, total } = getStartNightVoteCounts(state);
+        const label = votes > 0 ? `Start Night (${votes}/${total})` : 'Start Night';
+        this.btnStartNight.innerHTML = `${label} <span class="kbd-hint">N</span>`;
+      } else {
+        this.btnStartNight.innerHTML = `Start Night <span class="kbd-hint">N</span>`;
+      }
       this.btnCampUpgrades.hidden = false;
       const canUpgrade = hasAnyAffordableCampAction(state.camp, state.resources);
       this.btnCampUpgrades.classList.toggle('has-upgrade', canUpgrade);
@@ -236,12 +294,13 @@ export class HudController {
     }
 
     // Companion party strip: only rebuild DOM when roster IDs/order change; update in place otherwise
-    const partyIdsSig = state.companions.map((c) => c.id).join('|');
+    const visibleCompanions = getPlayerCompanions(state, localPlayer.id);
+    const partyIdsSig = visibleCompanions.map((c) => c.id).join('|');
     if (partyIdsSig !== this.lastPartyIdsSig) {
       this.lastPartyIdsSig = partyIdsSig;
       this.partySlots.clear();
       this.partyStrip.replaceChildren();
-      for (const c of state.companions) {
+      for (const c of visibleCompanions) {
         const slot = document.createElement('div');
         slot.className = 'party-slot';
 
@@ -277,7 +336,7 @@ export class HudController {
       }
     }
 
-    for (const c of state.companions) {
+    for (const c of visibleCompanions) {
       const refs = this.partySlots.get(c.id);
       if (!refs) continue;
       const meta = getElementMeta(c.element);
@@ -294,20 +353,25 @@ export class HudController {
 
     // Trainer command buttons (Dash cooldown, Recall/Focus active, Burst gated on NIGHT)
     if (this.btnDash && this.dashFill && this.dashText) {
-      const cd = state.player.dashCooldown;
-      const maxCd = Math.max(0.01, state.player.dashMaxCooldown);
-      const dashReady = cd <= 0;
+      const cd = localPlayer.dashCooldown;
+      const maxCd = Math.max(0.01, localPlayer.dashMaxCooldown);
+      const dashReady = cd <= 0 && !localPlayer.downed;
       const fillPct = dashReady ? 100 : Math.max(0, Math.min(100, (1 - cd / maxCd) * 100));
       this.dashFill.style.height = `${fillPct}%`;
       this.dashText.textContent = dashReady ? 'Shift' : `${cd.toFixed(1)}s`;
       this.btnDash.classList.toggle('is-ready', dashReady);
       this.btnDash.disabled = !dashReady;
     }
-    this.btnRecall.classList.toggle('is-active', state.rallyPoint !== null || state.focusTargetId !== null);
-    const pct = Math.floor((state.burstCharge / state.burstMax) * 100);
+    const rallyActive = state.coopMode
+      ? Boolean(localPlayer.rallyPoint || localPlayer.focusTargetId)
+      : state.rallyPoint !== null || state.focusTargetId !== null;
+    this.btnRecall.classList.toggle('is-active', rallyActive);
+    const curBurst = state.coopMode ? (localPlayer.burstCharge ?? 0) : state.burstCharge;
+    const maxBurst = state.coopMode ? (localPlayer.burstMax ?? state.burstMax) : state.burstMax;
+    const pct = Math.floor((curBurst / maxBurst) * 100);
     const full = pct >= 100;
     const ready =
-      state.phase === 'NIGHT' && full && state.companions.some((c) => !c.fainted);
+      state.phase === 'NIGHT' && full && !localPlayer.downed && visibleCompanions.some((c) => !c.fainted);
     this.burstFill.style.height = `${Math.min(100, pct)}%`;
     this.burstText.textContent = ready ? 'READY!' : full ? 'NIGHT' : `${pct}%`;
     this.btnBurst.classList.toggle('is-ready', ready);

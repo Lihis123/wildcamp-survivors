@@ -52,8 +52,9 @@ export const SAVE_MIGRATIONS: Record<
 
 function getDefaultStorage(): StorageLike | null {
   try {
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
-      return globalThis.localStorage;
+    if (typeof globalThis !== 'undefined') {
+      const storage = (globalThis as { localStorage?: StorageLike }).localStorage;
+      if (storage) return storage;
     }
   } catch {
     return null;

@@ -23,9 +23,11 @@ import type {
 export type EnemyArchetypeDef = EnemyDef;
 export const ENEMY_ARCHETYPES: Record<string, EnemyDef> = ENEMY_ARCHETYPES_LIVE;
 
-export function computeWaveThreatBudget(day: number): number {
+export function computeWaveThreatBudget(day: number, playerCount = 1): number {
   const safeDay = Math.max(1, day);
-  return Math.round(15 + (safeDay - 1) * 12 + Math.pow(safeDay - 1, 1.35) * 3.5);
+  const safePlayers = Math.max(1, playerCount);
+  const base = 15 + (safeDay - 1) * 12 + Math.pow(safeDay - 1, 1.35) * 3.5;
+  return Math.round(base * (1 + (safePlayers - 1) * 0.55));
 }
 
 export function createEnemyInstance(
@@ -36,11 +38,14 @@ export function createEnemyInstance(
   x: number,
   y: number,
   affixes: AffixId[] = [],
-  heatLevel = 0
+  heatLevel = 0,
+  playerCount = 1
 ): EnemyInstance {
   const def = getEnemyDef(archetype);
   const safeHeat = Math.max(0, heatLevel);
-  const hpScale = (1 + (day - 1) * 0.24) * (1 + safeHeat * 0.18);
+  const safePlayers = Math.max(1, playerCount);
+  const hpScale =
+    (1 + (day - 1) * 0.24) * (1 + safeHeat * 0.18) * (1 + (safePlayers - 1) * 0.25);
   const dmgScale = (1 + (day - 1) * 0.14) * (1 + safeHeat * 0.12);
   const spdScale = 1 + Math.min(0.32, (day - 1) * 0.03);
   const elLabel = getElementMeta(element).name;
@@ -134,9 +139,11 @@ export function generateNightWave(
   map: MapData,
   rng: () => number,
   existingBuffs: WaveState['activeBuffs'] = [],
-  heatLevel = 0
+  heatLevel = 0,
+  playerCount = 1
 ): WaveState {
   const safeHeat = Math.max(0, heatLevel);
+  const safePlayers = Math.max(1, playerCount);
   const portalCount = Math.max(1, map.portals.length);
   const regularPool = getAllEnemies().filter(
     (d) => !d.isBoss && d.minNight <= day && d.weight > 0
@@ -146,9 +153,9 @@ export function generateNightWave(
   const maxAffixes = safeHeat >= 3 ? 3 : day >= 6 ? 2 : 1;
 
   const cheapestCost = regularPool.reduce((min, d) => Math.min(min, d.cost), Infinity);
-  const maxRegularSpawns = 160;
+  const maxRegularSpawns = 160 + (safePlayers - 1) * 35;
 
-  let budget = computeWaveThreatBudget(day);
+  let budget = computeWaveThreatBudget(day, safePlayers);
   const queue: WaveSpawnEntry[] = [];
   let spawnIdx = 0;
 

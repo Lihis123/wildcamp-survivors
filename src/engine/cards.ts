@@ -5,6 +5,12 @@ import {
   getSpeciesById,
   getStageForLevel
 } from './companions';
+import {
+  areAllConnectedPlayersDraftReady,
+  getMaxPartySizeForPlayer,
+  getPlayerById,
+  getPlayerCompanions
+} from './coop';
 import { emitGameEvent } from './events';
 import { acquireEffect, acquireFloatingText } from './pool';
 import { hashSeed, mulberry32, pick, shuffle } from './rng';
@@ -13,6 +19,7 @@ import type {
   DraftCard,
   EvolutionBranch,
   GameState,
+  PlayerState,
   RelicId
 } from './types';
 
@@ -26,14 +33,22 @@ export function getDraftRerollCost(state: GameState): number {
   return DRAFT_REROLL_BASE_COST + state.draftRerollsUsed * DRAFT_REROLL_STEP;
 }
 
+export function getDraftRerollCostForPlayer(state: GameState, playerId: string): number {
+  const player = getPlayerById(state, playerId);
+  const used = player ? (player.draftRerollsUsed ?? 0) : state.draftRerollsUsed;
+  return DRAFT_REROLL_BASE_COST + used * DRAFT_REROLL_STEP;
+}
+
 function makeCard(
   state: GameState,
   speciesId: string,
   cardIdx: number,
-  branchOverride?: EvolutionBranch
+  branchOverride?: EvolutionBranch,
+  ownerId?: string
 ): DraftCard {
   const species = getSpeciesById(speciesId);
-  const owned = state.companions.find((c) => c.speciesId === speciesId);
+  const ownedList = state.coopMode && ownerId ? getPlayerCompanions(state, ownerId) : state.companions;
+  const owned = ownedList.find((c) => c.speciesId === speciesId);
 
   if (owned) {
     const nextLevel = owned.level + 1;
@@ -83,9 +98,14 @@ function makeCard(
   };
 }
 
-export function generateDraftRelics(state: GameState, rng: () => number): RelicId[] {
-  const shouldOffer =
-    state.companions.length >= MAX_PARTY_SIZE || (state.day >= 2 && state.day % 2 === 0);
+export function generateDraftRelics(
+  state: GameState,
+  rng: () => number,
+  ownedCountOverride?: number
+): RelicId[] {
+  const count = ownedCountOverride ?? state.companions.length;
+  const maxParty = state.coopMode ? getMaxPartySizeForPlayer(state) : MAX_PARTY_SIZE;
+  const shouldOffer = count >= maxParty || (state.day >= 2 && state.day % 2 === 0);
   if (!shouldOffer) return [];
   const owned = new Set(state.relics);
   const allowed = state.unlockedRelicIds ? new Set(state.unlockedRelicIds) : null;
@@ -98,17 +118,32 @@ export function generateDraftRelics(state: GameState, rng: () => number): RelicI
     .map((r) => r.id);
 }
 
-export function generateMorningDraft(state: GameState, rng: () => number): DraftCard[] {
+export function generateDraftRelicsForPlayer(
+  state: GameState,
+  playerId: string,
+  rng: () => number
+): RelicId[] {
+  const ownedCount = getPlayerCompanions(state, playerId).length;
+  return generateDraftRelics(state, rng, ownedCount);
+}
+
+function generateDraftForRoster(
+  state: GameState,
+  roster: readonly CompanionInstance[],
+  banishedList: readonly string[],
+  maxPartySize: number,
+  rng: () => number,
+  ownerId?: string
+): DraftCard[] {
   const registered = getAllSpecies();
   const allowed = state.unlockedSpeciesIds ? new Set(state.unlockedSpeciesIds) : null;
   const eligible = allowed ? registered.filter((s) => allowed.has(s.id)) : registered;
   const allSpecies = eligible.length >= 3 ? eligible : registered;
-  const ownedIds = state.companions.map((c) => c.speciesId);
-  const banished = new Set(state.banishedSpeciesIds ?? []);
+  const ownedIds = roster.map((c) => c.speciesId);
+  const banished = new Set(banishedList);
   const filteredUnowned = allSpecies
     .map((s) => s.id)
     .filter((id) => !ownedIds.includes(id) && !banished.has(id));
-  // Fallback if every unowned species was banished
   const unownedIds =
     filteredUnowned.length > 0
       ? filteredUnowned
@@ -132,11 +167,11 @@ export function generateMorningDraft(state: GameState, rng: () => number): Draft
       if (chosenIds.length >= 3) break;
       if (!chosenIds.includes(s.id)) chosenIds.push(s.id);
     }
-  } else if (ownedIds.length >= MAX_PARTY_SIZE) {
+  } else if (ownedIds.length >= maxPartySize) {
     chosenIds = shuffle(rng, ownedIds).slice(0, 3);
   } else {
     const weightedOwned: string[] = [];
-    for (const comp of state.companions) {
+    for (const comp of roster) {
       const weight = comp.level === 2 || comp.level === 4 ? 3 : 1;
       for (let w = 0; w < weight; w++) weightedOwned.push(comp.speciesId);
     }
@@ -153,26 +188,52 @@ export function generateMorningDraft(state: GameState, rng: () => number): Draft
     }
   }
 
-  // Branching Stage-3 evolution offer: if an offered owned companion is at Lv.4 with altStage3,
-  // present BOTH Path A and Path B in the 3-card draft!
   const cards: DraftCard[] = [];
-  const branchComp = state.companions.find(
+  const branchComp = roster.find(
     (c) =>
       c.level === 4 &&
       chosenIds.includes(c.speciesId) &&
       Boolean(getSpeciesById(c.speciesId).altStage3)
   );
   if (branchComp) {
-    cards.push(makeCard(state, branchComp.speciesId, 0, 'a'));
-    cards.push(makeCard(state, branchComp.speciesId, 1, 'b'));
+    cards.push(makeCard(state, branchComp.speciesId, 0, 'a', ownerId));
+    cards.push(makeCard(state, branchComp.speciesId, 1, 'b', ownerId));
     const otherId = chosenIds.find((id) => id !== branchComp.speciesId);
     if (otherId) {
-      cards.push(makeCard(state, otherId, 2));
+      cards.push(makeCard(state, otherId, 2, undefined, ownerId));
     }
     return cards;
   }
 
-  return chosenIds.map((id, i) => makeCard(state, id, i));
+  return chosenIds.map((id, i) => makeCard(state, id, i, undefined, ownerId));
+}
+
+export function generateMorningDraft(state: GameState, rng: () => number): DraftCard[] {
+  return generateDraftForRoster(
+    state,
+    state.companions,
+    state.banishedSpeciesIds ?? [],
+    MAX_PARTY_SIZE,
+    rng
+  );
+}
+
+export function generateMorningDraftForPlayer(
+  state: GameState,
+  playerId: string,
+  rng: () => number
+): DraftCard[] {
+  const player = getPlayerById(state, playerId);
+  const roster = getPlayerCompanions(state, playerId);
+  const banished = player?.banishedSpeciesIds ?? [];
+  return generateDraftForRoster(
+    state,
+    roster,
+    banished,
+    getMaxPartySizeForPlayer(state),
+    rng,
+    playerId
+  );
 }
 
 export function createCompanionInstance(
@@ -181,12 +242,14 @@ export function createCompanionInstance(
   level: number,
   x: number,
   y: number,
-  evolutionBranch?: EvolutionBranch
+  evolutionBranch?: EvolutionBranch,
+  ownerId?: string
 ): CompanionInstance {
   const species = getSpeciesById(speciesId);
   const stats = computeCompanionStats(species, level, evolutionBranch);
   return {
     id,
+    ownerId,
     speciesId,
     element: species.element,
     role: species.role,
@@ -215,15 +278,52 @@ export function createCompanionInstance(
   };
 }
 
-export function applyDraftCard(
-  state: GameState,
-  cardId: string,
-  dayDuration = 35
-): boolean {
-  const card = state.draftCards.find((c) => c.id === cardId);
-  if (!card) return false;
+function finalizeDayIfReady(state: GameState, dayDuration: number): void {
+  if (!state.coopMode) {
+    state.draftCards = [];
+    state.draftRelics = [];
+    state.draftRerollsUsed = 0;
+    state.phase = 'DAY';
+    state.phaseTimer = dayDuration;
+    state.phaseDuration = dayDuration;
+    emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+    return;
+  }
 
-  const existing = state.companions.find((c) => c.speciesId === card.speciesId);
+  state.draftCards = state.player.draftCards ?? [];
+  state.draftRelics = state.player.draftRelics ?? [];
+  state.draftRerollsUsed = state.player.draftRerollsUsed ?? 0;
+
+  if (areAllConnectedPlayersDraftReady(state)) {
+    for (const pl of state.players ?? []) {
+      pl.draftCards = [];
+      pl.draftRelics = [];
+      pl.draftRerollsUsed = 0;
+      pl.draftReady = false;
+    }
+    state.draftCards = [];
+    state.draftRelics = [];
+    state.draftRerollsUsed = 0;
+    state.startNightVotes = [];
+    state.phase = 'DAY';
+    state.phaseTimer = dayDuration;
+    state.phaseDuration = dayDuration;
+    emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  }
+}
+
+function applyCardToOwner(
+  state: GameState,
+  card: DraftCard,
+  owner: PlayerState,
+  dayDuration: number
+): boolean {
+  const isCoop = Boolean(state.coopMode);
+  const ownerId = isCoop ? owner.id : undefined;
+  const maxParty = isCoop ? getMaxPartySizeForPlayer(state) : MAX_PARTY_SIZE;
+  const roster = isCoop && ownerId ? getPlayerCompanions(state, ownerId) : state.companions;
+  const existing = roster.find((c) => c.speciesId === card.speciesId);
+
   if (existing) {
     const species = getSpeciesById(existing.speciesId);
     const prevStage = existing.stage;
@@ -292,17 +392,19 @@ export function applyDraftCard(
       );
     }
   } else {
-    if (state.companions.length >= MAX_PARTY_SIZE) return false;
-    const slot = state.companions.length;
-    const angle = (slot / Math.max(1, MAX_PARTY_SIZE)) * Math.PI * 2 + 0.5;
-    const spawnX = state.player.x + Math.cos(angle) * 58;
-    const spawnY = state.player.y + Math.sin(angle) * 48;
+    if (roster.length >= maxParty) return false;
+    const slot = roster.length;
+    const angle = (slot / Math.max(1, maxParty)) * Math.PI * 2 + 0.5;
+    const spawnX = owner.x + Math.cos(angle) * 58;
+    const spawnY = owner.y + Math.sin(angle) * 48;
     const comp = createCompanionInstance(
       `comp-${state.nextEntityId++}`,
       card.speciesId,
       1,
       spawnX,
-      spawnY
+      spawnY,
+      undefined,
+      ownerId
     );
     state.companions.push(comp);
     state.floatingTexts.push(
@@ -322,14 +424,39 @@ export function applyDraftCard(
   }
 
   state.stats.cardsPicked += 1;
-  state.draftCards = [];
-  state.draftRelics = [];
-  state.draftRerollsUsed = 0;
-  state.phase = 'DAY';
-  state.phaseTimer = dayDuration;
-  state.phaseDuration = dayDuration;
-  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  if (isCoop) {
+    owner.draftCards = [];
+    owner.draftRelics = [];
+    owner.draftRerollsUsed = 0;
+    owner.draftReady = true;
+  }
+  finalizeDayIfReady(state, dayDuration);
   return true;
+}
+
+export function applyDraftCard(
+  state: GameState,
+  cardId: string,
+  dayDuration = 35
+): boolean {
+  const card = state.draftCards.find((c) => c.id === cardId);
+  if (!card) return false;
+  return applyCardToOwner(state, card, state.player, dayDuration);
+}
+
+export function pickDraftCardForPlayer(
+  state: GameState,
+  playerId: string,
+  cardId: string,
+  dayDuration = 35
+): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.coopMode) return applyDraftCard(state, cardId, dayDuration);
+  const player = getPlayerById(state, playerId);
+  if (!player || player.draftReady) return false;
+  const card = (player.draftCards ?? []).find((c) => c.id === cardId);
+  if (!card) return false;
+  return applyCardToOwner(state, card, player, dayDuration);
 }
 
 export function rerollMorningDraft(state: GameState): boolean {
@@ -344,6 +471,31 @@ export function rerollMorningDraft(state: GameState): boolean {
   );
   state.draftCards = generateMorningDraft(state, rng);
   state.draftRelics = generateDraftRelics(state, rng);
+  return true;
+}
+
+export function rerollMorningDraftForPlayer(state: GameState, playerId: string): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.coopMode) return rerollMorningDraft(state);
+  const player = getPlayerById(state, playerId);
+  if (!player || player.draftReady) return false;
+  const cost = getDraftRerollCostForPlayer(state, playerId);
+  if (state.resources.essence < cost) return false;
+
+  state.resources.essence -= cost;
+  const nextUsed = (player.draftRerollsUsed ?? 0) + 1;
+  player.draftRerollsUsed = nextUsed;
+  const playerIdx = (state.players ?? []).indexOf(player);
+  const rng = mulberry32(
+    hashSeed(state.runSeed, state.day * 997 + Math.max(0, playerIdx) * 131 + nextUsed * 313 + 7)
+  );
+  player.draftCards = generateMorningDraftForPlayer(state, playerId, rng);
+  player.draftRelics = generateDraftRelicsForPlayer(state, playerId, rng);
+  if (player === state.player) {
+    state.draftCards = player.draftCards;
+    state.draftRelics = player.draftRelics;
+    state.draftRerollsUsed = nextUsed;
+  }
   return true;
 }
 
@@ -370,16 +522,45 @@ export function banishDraftSpecies(state: GameState, speciesId: string): boolean
   return true;
 }
 
+export function banishDraftSpeciesForPlayer(
+  state: GameState,
+  playerId: string,
+  speciesId: string
+): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.coopMode) return banishDraftSpecies(state, speciesId);
+  const player = getPlayerById(state, playerId);
+  if (!player || player.draftReady) return false;
+  if (!player.banishedSpeciesIds) player.banishedSpeciesIds = [];
+  if (player.banishedSpeciesIds.length >= MAX_BANISHES_PER_RUN) return false;
+  if (getPlayerCompanions(state, playerId).some((c) => c.speciesId === speciesId)) return false;
+  if (player.banishedSpeciesIds.includes(speciesId)) return false;
+
+  player.banishedSpeciesIds.push(speciesId);
+  const cards = player.draftCards ?? [];
+  const idx = cards.findIndex((c) => c.speciesId === speciesId && !c.isUpgrade);
+  if (idx !== -1) {
+    const existingIds = new Set(cards.map((c) => c.speciesId));
+    const banished = new Set(player.banishedSpeciesIds);
+    const replacement = getAllSpecies().find(
+      (s) => !existingIds.has(s.id) && !banished.has(s.id)
+    );
+    if (replacement) {
+      cards[idx] = makeCard(state, replacement.id, idx + 10, undefined, playerId);
+    } else {
+      cards.splice(idx, 1);
+    }
+  }
+  if (player === state.player) {
+    state.draftCards = cards;
+  }
+  return true;
+}
+
 export function skipMorningDraft(state: GameState, dayDuration = 35): boolean {
   if (state.phase !== 'MORNING_DRAFT' || state.companions.length === 0) return false;
   state.resources.timber += DRAFT_SKIP_TIMBER;
   state.resources.essence += DRAFT_SKIP_ESSENCE;
-  state.draftCards = [];
-  state.draftRelics = [];
-  state.draftRerollsUsed = 0;
-  state.phase = 'DAY';
-  state.phaseTimer = dayDuration;
-  state.phaseDuration = dayDuration;
   state.floatingTexts.push(
     acquireFloatingText({
       id: `ft-${state.nextEntityId++}`,
@@ -394,7 +575,42 @@ export function skipMorningDraft(state: GameState, dayDuration = 35): boolean {
       priority: 'high'
     })
   );
-  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  finalizeDayIfReady(state, dayDuration);
+  return true;
+}
+
+export function skipMorningDraftForPlayer(
+  state: GameState,
+  playerId: string,
+  dayDuration = 35
+): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.coopMode) return skipMorningDraft(state, dayDuration);
+  const player = getPlayerById(state, playerId);
+  if (!player || player.draftReady) return false;
+  if (getPlayerCompanions(state, playerId).length === 0) return false;
+
+  state.resources.timber += DRAFT_SKIP_TIMBER;
+  state.resources.essence += DRAFT_SKIP_ESSENCE;
+  player.draftCards = [];
+  player.draftRelics = [];
+  player.draftRerollsUsed = 0;
+  player.draftReady = true;
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text: `SKIPPED! +${DRAFT_SKIP_TIMBER}T +${DRAFT_SKIP_ESSENCE}E`,
+      x: player.x,
+      y: player.y,
+      z: player.height + 24,
+      color: '#ffe066',
+      scale: 1.18,
+      life: 1.3,
+      maxLife: 1.3,
+      priority: 'high'
+    })
+  );
+  finalizeDayIfReady(state, dayDuration);
   return true;
 }
 
@@ -406,12 +622,6 @@ export function pickDraftRelic(state: GameState, relicId: RelicId, dayDuration =
   if (!state.relics.includes(relicId)) {
     state.relics.push(relicId);
   }
-  state.draftCards = [];
-  state.draftRelics = [];
-  state.draftRerollsUsed = 0;
-  state.phase = 'DAY';
-  state.phaseTimer = dayDuration;
-  state.phaseDuration = dayDuration;
   state.floatingTexts.push(
     acquireFloatingText({
       id: `ft-${state.nextEntityId++}`,
@@ -426,6 +636,67 @@ export function pickDraftRelic(state: GameState, relicId: RelicId, dayDuration =
       priority: 'high'
     })
   );
-  emitGameEvent(state, 'onDayStart', { day: state.day, biome: state.map.biome });
+  finalizeDayIfReady(state, dayDuration);
   return true;
 }
+
+export function pickDraftRelicForPlayer(
+  state: GameState,
+  playerId: string,
+  relicId: RelicId,
+  dayDuration = 35
+): boolean {
+  if (state.phase !== 'MORNING_DRAFT') return false;
+  if (!state.coopMode) return pickDraftRelic(state, relicId, dayDuration);
+  const player = getPlayerById(state, playerId);
+  if (!player || player.draftReady) return false;
+  if (!(player.draftRelics ?? []).includes(relicId)) return false;
+  const def = getRelicDef(relicId);
+  if (!def) return false;
+  if (!state.relics.includes(relicId)) {
+    state.relics.push(relicId);
+  }
+  player.draftCards = [];
+  player.draftRelics = [];
+  player.draftRerollsUsed = 0;
+  player.draftReady = true;
+  state.floatingTexts.push(
+    acquireFloatingText({
+      id: `ft-${state.nextEntityId++}`,
+      text: `RELIC: ${def.name}!`,
+      x: player.x,
+      y: player.y,
+      z: player.height + 24,
+      color: '#ffe066',
+      scale: 1.25,
+      life: 1.4,
+      maxLife: 1.4,
+      priority: 'high'
+    })
+  );
+  finalizeDayIfReady(state, dayDuration);
+  return true;
+}
+
+export function autoCompletePendingDrafts(state: GameState, dayDuration = 35): boolean {
+  if (!state.coopMode || state.phase !== 'MORNING_DRAFT' || !state.players) return false;
+  let progressed = false;
+  for (const pl of state.players) {
+    if (pl.draftReady || !pl.id) continue;
+    const firstCard = pl.draftCards?.[0];
+    if (firstCard) {
+      if (pickDraftCardForPlayer(state, pl.id, firstCard.id, dayDuration)) {
+        progressed = true;
+      }
+    } else {
+      pl.draftReady = true;
+      progressed = true;
+    }
+    if (state.phase !== 'MORNING_DRAFT') break;
+  }
+  if (state.phase === 'MORNING_DRAFT') {
+    finalizeDayIfReady(state, dayDuration);
+  }
+  return progressed;
+}
+
