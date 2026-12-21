@@ -326,6 +326,10 @@ export class AssetManager {
         m?.[`${speciesId}_stage3_b`] ??
         regSprites?.stage3 ??
         m?.[`${speciesId}_stage3`] ??
+        regSprites?.stage2 ??
+        m?.[`${speciesId}_stage2`] ??
+        regSprites?.stage1 ??
+        m?.[`${speciesId}_stage1`] ??
         m?.[speciesId]
       );
     }
@@ -333,8 +337,10 @@ export class AssetManager {
       return (
         regSprites?.stage3 ??
         m?.[`${speciesId}_stage3`] ??
+        regSprites?.stage2 ??
         m?.[`${speciesId}_stage2`] ??
         regSprites?.stage1 ??
+        m?.[`${speciesId}_stage1`] ??
         m?.[speciesId]
       );
     }

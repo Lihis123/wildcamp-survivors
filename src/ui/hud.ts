@@ -49,8 +49,10 @@ export class HudController {
   private btnStartNight = document.getElementById('btn-start-night') as HTMLButtonElement;
   private btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
   private bossWrap = document.getElementById('hud-boss') as HTMLElement;
+  private bossPortrait = document.getElementById('hud-boss-portrait') as HTMLImageElement | null;
   private bossName = document.getElementById('hud-boss-name') as HTMLElement;
   private bossBar = document.getElementById('hud-boss-bar') as HTMLElement;
+  private lastBossArchetype: string | null = null;
   private buffRow = document.getElementById('hud-buffs') as HTMLElement;
   private partyStrip = document.getElementById('hud-party') as HTMLElement;
   private btnDash = document.getElementById('btn-dash') as HTMLButtonElement | null;
@@ -171,11 +173,27 @@ export class HudController {
     const boss = state.enemies.find((e) => e.isBoss);
     if (boss) {
       this.bossWrap.hidden = false;
+      if (boss.archetype !== this.lastBossArchetype) {
+        this.lastBossArchetype = boss.archetype;
+        const src =
+          assetManager.resolvePortrait('enemies', boss.archetype) ??
+          assetManager.resolveIcon('enemies', boss.archetype);
+        if (this.bossPortrait) {
+          if (src) {
+            this.bossPortrait.src = src;
+            this.bossPortrait.hidden = false;
+          } else {
+            this.bossPortrait.removeAttribute('src');
+            this.bossPortrait.hidden = true;
+          }
+        }
+      }
       this.bossName.textContent =
         boss.bossPhase === 2 ? `${boss.name} · ENRAGED` : boss.name;
       this.bossBar.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.bossWrap.hidden = true;
+      this.lastBossArchetype = null;
     }
 
     // Active shrine buffs, synergies, and relics

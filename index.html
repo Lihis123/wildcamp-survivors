@@ -76,7 +76,10 @@
         </div>
 
         <div id="hud-boss" class="boss-wrap" hidden>
-          <span id="hud-boss-name" class="boss-name">Boss</span>
+          <div class="boss-header">
+            <img id="hud-boss-portrait" class="boss-portrait" alt="" decoding="async" hidden />
+            <span id="hud-boss-name" class="boss-name">Boss</span>
+          </div>
           <div class="bar-track bar-boss-track">
             <div id="hud-boss-bar" class="bar-fill bar-boss"></div>
           </div>
@@ -150,7 +153,10 @@
                 <button id="btn-daily-seed" type="button" class="btn-secondary btn-compact">Daily</button>
               </div>
             </label>
-            <p id="title-trainer-desc" class="small-copy setup-desc"></p>
+            <div class="setup-trainer-preview">
+              <img id="title-trainer-portrait" class="trainer-portrait" alt="" decoding="async" hidden />
+              <p id="title-trainer-desc" class="small-copy setup-desc"></p>
+            </div>
           </div>
           <div class="modal-actions">
             <button id="btn-new-run" type="button" class="btn-primary" autofocus>Start New Run</button>
@@ -187,6 +193,7 @@
         <div class="modal-inner">
           <p class="eyebrow">Daytime Encounter</p>
           <h1 id="event-heading">Encounter</h1>
+          <img id="event-portrait" class="event-portrait" alt="" decoding="async" hidden />
           <p id="event-desc" class="lead"></p>
           <div id="event-options" class="event-options"></div>
         </div>

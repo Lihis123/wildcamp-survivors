@@ -677,6 +677,9 @@ dialog::backdrop {
 }
 
 .el-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   font-size: 0.68rem;
   font-weight: 800;
   padding: 0.16rem 0.48rem;
@@ -1415,5 +1418,70 @@ body.reduced-motion *::after {
   block-size: 1.4rem;
   object-fit: contain;
   border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.modal-title.has-title-bg {
+  background-size: cover;
+  background-position: center;
+}
+
+.setup-trainer-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.trainer-portrait {
+  inline-size: 3.25rem;
+  block-size: 4.25rem;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.trainer-portrait[hidden],
+.event-portrait[hidden],
+.boss-portrait[hidden] {
+  display: none;
+}
+
+.event-portrait {
+  align-self: center;
+  max-inline-size: 100%;
+  max-block-size: 9rem;
+  object-fit: contain;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  padding: 0.2rem;
+}
+
+.boss-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-block-end: 0.2rem;
+}
+
+.boss-header .boss-name {
+  margin-block-end: 0;
+}
+
+.boss-portrait {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 110, 120, 0.6);
+  flex-shrink: 0;
+}
+
+.el-chip-icon {
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+  object-fit: contain;
   flex-shrink: 0;
 }

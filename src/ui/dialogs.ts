@@ -116,6 +116,7 @@ export class DialogsController {
   private btnDailySeed = document.getElementById('btn-daily-seed') as HTMLButtonElement | null;
   private btnOpenMeta = document.getElementById('btn-open-meta') as HTMLButtonElement | null;
   private titleTrainerDesc = document.getElementById('title-trainer-desc') as HTMLElement | null;
+  private titleTrainerPortrait = document.getElementById('title-trainer-portrait') as HTMLImageElement | null;
   private victorySummary = document.getElementById('victory-summary') as HTMLElement | null;
   private victoryRewards = document.getElementById('victory-rewards') as HTMLElement | null;
   private victoryRoster = document.getElementById('victory-roster') as HTMLElement | null;
@@ -148,6 +149,7 @@ export class DialogsController {
   private btnDraftSkip = document.getElementById('btn-draft-skip') as HTMLButtonElement | null;
   private draftBanishInfo = document.getElementById('draft-banish-info') as HTMLElement | null;
   private eventHeading = document.getElementById('event-heading') as HTMLElement | null;
+  private eventPortrait = document.getElementById('event-portrait') as HTMLImageElement | null;
   private eventDesc = document.getElementById('event-desc') as HTMLElement | null;
   private eventOptions = document.getElementById('event-options') as HTMLElement | null;
   private pauseTypeChart = document.getElementById('pause-type-chart') as HTMLElement | null;
@@ -352,7 +354,7 @@ export class DialogsController {
       const chip = document.createElement('span');
       chip.className = `el-chip el-${elId}`;
       chip.style.backgroundColor = meta.color;
-      chip.textContent = meta.name;
+      this.populateElementChip(chip, elId, meta.name);
 
       const beatsText =
         summary.beats.length > 0
@@ -425,9 +427,15 @@ export class DialogsController {
   }
 
   private updateTrainerDesc(trainerId: TrainerId): void {
-    if (!this.titleTrainerDesc) return;
-    const def = getTrainerDef(trainerId);
-    this.titleTrainerDesc.textContent = def ? `${def.name}: ${def.description}` : '';
+    if (this.titleTrainerDesc) {
+      const def = getTrainerDef(trainerId);
+      this.titleTrainerDesc.textContent = def ? `${def.name}: ${def.description}` : '';
+    }
+    this.setOptionalPortrait(
+      this.titleTrainerPortrait,
+      assetManager.resolvePortrait('trainers', trainerId) ??
+        assetManager.resolveIcon('trainers', trainerId)
+    );
   }
 
   refreshTitleMeta(profile: MetaProfile): void {
@@ -473,6 +481,35 @@ export class DialogsController {
         heading.hidden = true;
       }
     }
+
+    const bgSrc = assetManager.resolveUiAsset('title_bg');
+    if (bgSrc) {
+      this.titleDialog.style.backgroundImage = `linear-gradient(180deg, rgba(16, 22, 34, 0.82), rgba(12, 16, 26, 0.94)), url("${bgSrc}")`;
+      this.titleDialog.classList.add('has-title-bg');
+    }
+
+    this.updateTrainerDesc(
+      this.selectTrainer?.value || this.lastMetaProfile?.selectedTrainerId || 'ranger'
+    );
+    this.renderTypeChart();
+  }
+
+  private setOptionalPortrait(el: HTMLImageElement | null, src: string | undefined): void {
+    if (!el) return;
+    if (src) {
+      el.src = src;
+      el.hidden = false;
+    } else {
+      el.removeAttribute('src');
+      el.hidden = true;
+    }
+  }
+
+  private populateElementChip(chip: HTMLElement, elementId: string, label: string): void {
+    chip.replaceChildren();
+    const icon = this.createOptionalImg(assetManager.resolveIcon('elements', elementId), 'el-chip-icon');
+    if (icon) chip.appendChild(icon);
+    chip.appendChild(document.createTextNode(label));
   }
 
   private createOptionalImg(src: string | undefined, className: string): HTMLImageElement | null {
@@ -523,6 +560,11 @@ export class DialogsController {
         card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
         const head = document.createElement('div');
         head.className = 'meta-card-head';
+        const trArt =
+          assetManager.resolvePortrait('trainers', tr.id) ??
+          assetManager.resolveIcon('trainers', tr.id);
+        const trImg = this.createOptionalImg(trArt, 'camp-icon');
+        if (trImg) head.appendChild(trImg);
         const name = document.createElement('strong');
         name.textContent = tr.name;
         const tag = document.createElement('span');
@@ -556,10 +598,10 @@ export class DialogsController {
         card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
         const head = document.createElement('div');
         head.className = 'meta-card-head';
-        const name = document.createElement('strong');
-        name.textContent = sp.forms[0];
         const spIcon = this.createOptionalImg(assetManager.resolveIcon('species', sp.id), 'camp-icon');
         if (spIcon) head.appendChild(spIcon);
+        const name = document.createElement('strong');
+        name.textContent = sp.forms[0];
         const tag = document.createElement('span');
         tag.className = 'meta-tag';
         tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
@@ -591,10 +633,10 @@ export class DialogsController {
         card.className = unlocked ? 'meta-card is-unlocked' : 'meta-card';
         const head = document.createElement('div');
         head.className = 'meta-card-head';
-        const name = document.createElement('strong');
-        name.textContent = r.name;
         const rIcon = this.createOptionalImg(assetManager.resolveIcon('relics', r.id), 'relic-icon');
         if (rIcon) head.appendChild(rIcon);
+        const name = document.createElement('strong');
+        name.textContent = r.name;
         const tag = document.createElement('span');
         tag.className = 'meta-tag';
         tag.textContent = unlocked ? 'Unlocked' : `★ ${cost}`;
@@ -794,7 +836,7 @@ export class DialogsController {
       const elChip = document.createElement('span');
       elChip.className = `el-chip el-${card.element}`;
       elChip.style.backgroundColor = meta.color;
-      elChip.textContent = `${meta.name} · ${card.role.toUpperCase()}`;
+      this.populateElementChip(elChip, card.element, `${meta.name} · ${card.role.toUpperCase()}`);
 
       const stateTag = document.createElement('span');
       stateTag.className = card.willEvolve
@@ -898,6 +940,7 @@ export class DialogsController {
   showDayEvent(state: GameState, ev: DayEvent): void {
     if (!this.eventDialog || !this.eventHeading || !this.eventDesc || !this.eventOptions) return;
     this.eventHeading.textContent = ev.title;
+    this.setOptionalPortrait(this.eventPortrait, assetManager.resolvePortrait('dayEvents', ev.kind));
     this.eventDesc.textContent = ev.description;
     this.eventOptions.replaceChildren();
     for (const opt of ev.options) {

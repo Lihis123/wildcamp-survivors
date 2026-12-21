@@ -5,6 +5,7 @@ import {
   createRegistrySnapshot,
   defineEnemy,
   defineRelic,
+  defineSpecies,
   getSpeciesDef,
   restoreRegistrySnapshot,
   validateRegistry
@@ -218,5 +219,147 @@ describe('AssetGen pipeline preparation', () => {
     expect(res.ok).toBe(false);
     expect(res.errors.some((e) => e.includes('bad_relic'))).toBe(true);
     expect(res.errors.some((e) => e.includes('bad_enemy'))).toBe(true);
+  });
+
+  it('follows the full companion evolution fallback chain for stage 3 and branch b', () => {
+    const assets = new AssetManager();
+
+    // Base manifest with only speciesId fallback
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        companions: {
+          emberkit: './assets/sp_base.png'
+        }
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/sp_base.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/sp_base.png');
+
+    // Add manifest stage1 -> stage3 & stage3_b pick it up
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        companions: {
+          emberkit: './assets/sp_base.png',
+          emberkit_stage1: './assets/m_s1.png'
+        }
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/m_s1.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/m_s1.png');
+
+    // Add registry stage1 -> overrides manifest stage1
+    const baseSpecies = getSpeciesDef('emberkit');
+    defineSpecies({
+      ...baseSpecies,
+      sprites: { stage1: './assets/reg_s1.png' }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/reg_s1.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/reg_s1.png');
+
+    // Add manifest stage2 -> beats registry stage1 for stage 3 & 3b
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        companions: {
+          emberkit: './assets/sp_base.png',
+          emberkit_stage1: './assets/m_s1.png',
+          emberkit_stage2: './assets/m_s2.png'
+        }
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/m_s2.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/m_s2.png');
+
+    // Add registry stage2 -> beats manifest stage2
+    defineSpecies({
+      ...baseSpecies,
+      sprites: { stage1: './assets/reg_s1.png', stage2: './assets/reg_s2.png' }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/reg_s2.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/reg_s2.png');
+
+    // Add manifest stage3 -> beats registry stage2 for stage 3 & 3b
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        companions: {
+          emberkit: './assets/sp_base.png',
+          emberkit_stage1: './assets/m_s1.png',
+          emberkit_stage2: './assets/m_s2.png',
+          emberkit_stage3: './assets/m_s3.png'
+        }
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/m_s3.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/m_s3.png');
+
+    // Add registry stage3 -> beats manifest stage3 for stage 3 & 3b
+    defineSpecies({
+      ...baseSpecies,
+      sprites: {
+        stage1: './assets/reg_s1.png',
+        stage2: './assets/reg_s2.png',
+        stage3: './assets/reg_s3.png'
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/reg_s3.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/reg_s3.png');
+
+    // Add manifest stage3_b -> beats registry stage3 for branch b only
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        companions: {
+          emberkit: './assets/sp_base.png',
+          emberkit_stage1: './assets/m_s1.png',
+          emberkit_stage2: './assets/m_s2.png',
+          emberkit_stage3: './assets/m_s3.png',
+          emberkit_stage3_b: './assets/m_s3b.png'
+        }
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3)).toBe('./assets/reg_s3.png');
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/m_s3b.png');
+
+    // Add registry stage3Alt -> beats manifest stage3_b
+    defineSpecies({
+      ...baseSpecies,
+      sprites: {
+        stage1: './assets/reg_s1.png',
+        stage2: './assets/reg_s2.png',
+        stage3: './assets/reg_s3.png',
+        stage3Alt: './assets/reg_s3b.png'
+      }
+    });
+    expect(assets.resolveCompanionSprite('emberkit', 3, 'b')).toBe('./assets/reg_s3b.png');
+  });
+
+  it('resolves newly wired UI, element icon, trainer icon, event portrait, and enemy portrait slots', () => {
+    const assets = new AssetManager();
+    assets.applyManifest({
+      version: 1,
+      ui: {
+        title_logo: './assets/ui/title_logo.png',
+        title_bg: './assets/ui/title_bg.png'
+      },
+      icons: {
+        elements: { fire: './assets/icons/el_fire.png' },
+        trainers: { ranger: './assets/icons/tr_ranger.png' }
+      },
+      portraits: {
+        dayEvents: { merchant: './assets/portraits/merchant.png' },
+        enemies: { apex_overlord: './assets/portraits/apex_overlord.png' }
+      }
+    });
+
+    expect(assets.resolveUiAsset('title_bg')).toBe('./assets/ui/title_bg.png');
+    expect(assets.resolveIcon('elements', 'fire')).toBe('./assets/icons/el_fire.png');
+    expect(assets.resolveIcon('trainers', 'ranger')).toBe('./assets/icons/tr_ranger.png');
+    expect(assets.resolvePortrait('dayEvents', 'merchant')).toBe('./assets/portraits/merchant.png');
+    expect(assets.resolvePortrait('enemies', 'apex_overlord')).toBe(
+      './assets/portraits/apex_overlord.png'
+    );
   });
 });
