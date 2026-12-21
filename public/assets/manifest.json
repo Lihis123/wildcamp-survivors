@@ -1,35 +1,88 @@
 {
   "version": 1,
   "sprites": {
-    "trainers": {},
-    "companions": {},
-    "enemies": {},
-    "obstacles": {},
-    "campStructures": {},
-    "shrines": {},
-    "pickups": {},
+    "trainers": {
+      "ranger": { "src": "./assets/sprites/trainers/ranger.png", "pixelArt": true }
+    },
+    "companions": {
+      "emberkit_stage1": { "src": "./assets/sprites/companions/emberkit_1.png", "pixelArt": true },
+      "pebblefin_stage1": { "src": "./assets/sprites/companions/pebblefin_1.png", "pixelArt": true },
+      "sproutling_stage1": { "src": "./assets/sprites/companions/sproutling_1.png", "pixelArt": true }
+    },
+    "enemies": {
+      "swarmer": { "src": "./assets/sprites/enemies/swarmer.png", "pixelArt": true },
+      "skirmisher": { "src": "./assets/sprites/enemies/skirmisher.png", "pixelArt": true },
+      "boss": { "src": "./assets/sprites/enemies/boss.png", "pixelArt": true }
+    },
+    "obstacles": {
+      "tree": { "src": "./assets/sprites/obstacles/tree.png", "pixelArt": true },
+      "rock": { "src": "./assets/sprites/obstacles/rock.png", "pixelArt": true },
+      "pillar": { "src": "./assets/sprites/obstacles/pillar.png", "pixelArt": true },
+      "ruin_wall": { "src": "./assets/sprites/obstacles/ruin_wall.png", "pixelArt": true }
+    },
+    "campStructures": {
+      "campfire": { "src": "./assets/sprites/camp/campfire.png", "pixelArt": true },
+      "tent": { "src": "./assets/sprites/camp/tent.png", "pixelArt": true },
+      "crates": { "src": "./assets/sprites/camp/crates.png", "pixelArt": true },
+      "banner": { "src": "./assets/sprites/camp/banner.png", "pixelArt": true },
+      "lantern": { "src": "./assets/sprites/camp/lantern.png", "pixelArt": true },
+      "palisade": { "src": "./assets/sprites/camp/palisade.png", "pixelArt": true },
+      "watchtower": { "src": "./assets/sprites/camp/watchtower.png", "pixelArt": true },
+      "totem": { "src": "./assets/sprites/camp/totem.png", "pixelArt": true }
+    },
+    "shrines": {
+      "default": { "src": "./assets/sprites/shrines/default.png", "pixelArt": true }
+    },
+    "pickups": {
+      "timber": { "src": "./assets/sprites/pickups/timber.png", "pixelArt": true },
+      "berry": { "src": "./assets/sprites/pickups/berry.png", "pixelArt": true },
+      "charge": { "src": "./assets/sprites/pickups/charge.png", "pixelArt": true }
+    },
     "dayEvents": {}
   },
   "textures": {
-    "biomeGround": {},
-    "biomeOuter": {}
+    "biomeGround": {
+      "woodland": "./assets/textures/woodland_ground.png"
+    },
+    "biomeOuter": {
+      "woodland": "./assets/textures/woodland_outer.png"
+    }
   },
   "icons": {
     "elements": {},
-    "species": {},
-    "enemies": {},
+    "species": {
+      "emberkit": "./assets/icons/emberkit.png",
+      "pebblefin": "./assets/icons/pebblefin.png",
+      "sproutling": "./assets/icons/sproutling.png"
+    },
+    "enemies": {
+      "boss": "./assets/icons/enemy_boss.png"
+    },
     "relics": {},
     "campUpgrades": {},
     "pickups": {},
-    "trainers": {}
+    "trainers": {
+      "ranger": "./assets/icons/trainer_ranger.png"
+    }
   },
   "portraits": {
-    "trainers": {},
-    "species": {},
-    "enemies": {},
+    "trainers": {
+      "ranger": "./assets/portraits/ranger.png"
+    },
+    "species": {
+      "emberkit": "./assets/portraits/emberkit.png",
+      "pebblefin": "./assets/portraits/pebblefin.png",
+      "sproutling": "./assets/portraits/sproutling.png"
+    },
+    "enemies": {
+      "boss": "./assets/portraits/boss.png"
+    },
     "dayEvents": {}
   },
-  "ui": {},
+  "ui": {
+    "title_logo": "./assets/ui/title_logo.png",
+    "title_bg": "./assets/ui/title_bg.png"
+  },
   "audio": {
     "sfx": {},
     "music": {}
