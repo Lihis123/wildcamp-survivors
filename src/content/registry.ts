@@ -32,6 +32,19 @@ import type {
   TrainerId
 } from '../engine/types';
 
+export type SpriteAnimState = 'idle' | 'walk' | 'attack' | 'dash';
+
+export interface SpriteAnimClipSpec {
+  src?: string;
+  frames: number;
+  fps?: number;
+  row?: number;
+  startFrame?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  loop?: boolean;
+}
+
 export type SpriteAssetSpec =
   | string
   | {
@@ -40,6 +53,12 @@ export type SpriteAssetSpec =
       offsetY?: number;
       flipDefault?: boolean;
       pixelArt?: boolean;
+      frames?: number;
+      fps?: number;
+      frameWidth?: number;
+      frameHeight?: number;
+      rows?: number;
+      animations?: Partial<Record<SpriteAnimState, SpriteAnimClipSpec>>;
     };
 
 export interface CompanionSpritesDef {
@@ -858,6 +877,13 @@ export class ContentRegistry {
     }
 
     // SpriteAssetSpec validation helper
+    const isPosInt = (v: unknown): v is number =>
+      typeof v === 'number' && Number.isInteger(v) && v >= 1;
+    const isNonNegInt = (v: unknown): v is number =>
+      typeof v === 'number' && Number.isInteger(v) && v >= 0;
+    const isPosFinite = (v: unknown): v is number =>
+      typeof v === 'number' && Number.isFinite(v) && v > 0;
+
     const checkSprite = (label: string, spec: SpriteAssetSpec | undefined) => {
       if (spec === undefined) return;
       if (typeof spec === 'string') {
@@ -869,11 +895,50 @@ export class ContentRegistry {
       if (!spec.src || !spec.src.trim()) {
         errors.push(`${label} has empty sprite src`);
       }
-      if (
-        spec.scale !== undefined &&
-        (typeof spec.scale !== 'number' || !Number.isFinite(spec.scale) || spec.scale <= 0)
-      ) {
+      if (spec.scale !== undefined && !isPosFinite(spec.scale)) {
         errors.push(`${label} has invalid sprite scale ${spec.scale}`);
+      }
+      if (spec.frames !== undefined && !isPosInt(spec.frames)) {
+        errors.push(`${label} has invalid sprite frames ${spec.frames}`);
+      }
+      if (spec.frameWidth !== undefined && !isPosInt(spec.frameWidth)) {
+        errors.push(`${label} has invalid sprite frameWidth ${spec.frameWidth}`);
+      }
+      if (spec.frameHeight !== undefined && !isPosInt(spec.frameHeight)) {
+        errors.push(`${label} has invalid sprite frameHeight ${spec.frameHeight}`);
+      }
+      if (spec.rows !== undefined && !isPosInt(spec.rows)) {
+        errors.push(`${label} has invalid sprite rows ${spec.rows}`);
+      }
+      if (spec.fps !== undefined && !isPosFinite(spec.fps)) {
+        errors.push(`${label} has invalid sprite fps ${spec.fps}`);
+      }
+      if (spec.animations !== undefined) {
+        for (const [animName, clip] of Object.entries(spec.animations)) {
+          if (clip === undefined) continue;
+          const clipLabel = `${label}.animations.${animName}`;
+          if (clip.src !== undefined && (typeof clip.src !== 'string' || !clip.src.trim())) {
+            errors.push(`${clipLabel} has empty sprite src`);
+          }
+          if (!isPosInt(clip.frames)) {
+            errors.push(`${clipLabel} has invalid sprite frames ${clip.frames}`);
+          }
+          if (clip.fps !== undefined && !isPosFinite(clip.fps)) {
+            errors.push(`${clipLabel} has invalid sprite fps ${clip.fps}`);
+          }
+          if (clip.row !== undefined && !isNonNegInt(clip.row)) {
+            errors.push(`${clipLabel} has invalid sprite row ${clip.row}`);
+          }
+          if (clip.startFrame !== undefined && !isNonNegInt(clip.startFrame)) {
+            errors.push(`${clipLabel} has invalid sprite startFrame ${clip.startFrame}`);
+          }
+          if (clip.frameWidth !== undefined && !isPosInt(clip.frameWidth)) {
+            errors.push(`${clipLabel} has invalid sprite frameWidth ${clip.frameWidth}`);
+          }
+          if (clip.frameHeight !== undefined && !isPosInt(clip.frameHeight)) {
+            errors.push(`${clipLabel} has invalid sprite frameHeight ${clip.frameHeight}`);
+          }
+        }
       }
     };
 

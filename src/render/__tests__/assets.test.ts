@@ -10,7 +10,13 @@ import {
   restoreRegistrySnapshot,
   validateRegistry
 } from '../../content/index';
-import { AssetManager, normalizeSpriteSpec, type AssetManifest } from '../assets';
+import {
+  AssetManager,
+  normalizeSpriteSpec,
+  resolveSpriteAnimClip,
+  resolveSpriteFrameRect,
+  type AssetManifest
+} from '../assets';
 
 describe('AssetGen pipeline preparation', () => {
   const baseline = createRegistrySnapshot();
@@ -361,5 +367,252 @@ describe('AssetGen pipeline preparation', () => {
     expect(assets.resolvePortrait('enemies', 'apex_overlord')).toBe(
       './assets/portraits/apex_overlord.png'
     );
+  });
+
+  it('normalizes single-strip and multi-state animated SpriteAssetSpecs', () => {
+    const strip = normalizeSpriteSpec({
+      src: './assets/strip.png',
+      frames: 4,
+      fps: 10,
+      frameWidth: 64,
+      frameHeight: 64,
+      pixelArt: true
+    });
+    expect(strip).toEqual({
+      src: './assets/strip.png',
+      scale: 1,
+      offsetY: 0,
+      flipDefault: false,
+      pixelArt: true,
+      frames: 4,
+      fps: 10,
+      frameWidth: 64,
+      frameHeight: 64
+    });
+
+    const multi = normalizeSpriteSpec({
+      src: './assets/base.png',
+      rows: 2,
+      animations: {
+        idle: { frames: 2 },
+        walk: { src: ' ./assets/walk.png ', frames: 4, fps: 12, row: 1, startFrame: 0, loop: true },
+        attack: { frames: 0 } // invalid, ignored during normalization
+      }
+    });
+    expect(multi?.rows).toBe(2);
+    expect(multi?.animations).toEqual({
+      idle: { frames: 2, fps: 8, row: 0, startFrame: 0, loop: true },
+      walk: { src: './assets/walk.png', frames: 4, fps: 12, row: 1, startFrame: 0, loop: true }
+    });
+
+    // Invalid numeric fields are omitted
+    const sanitized = normalizeSpriteSpec({
+      src: './assets/bad_nums.png',
+      frames: 0,
+      fps: -5,
+      rows: 1.5
+    });
+    expect(sanitized).toEqual({
+      src: './assets/bad_nums.png',
+      scale: 1,
+      offsetY: 0,
+      flipDefault: false,
+      pixelArt: false
+    });
+  });
+
+  it('validates invalid sprite-sheet and animation clip entries in ContentRegistry', () => {
+    defineEnemy({
+      id: 'bad_anim_enemy',
+      archetype: 'bad_anim_enemy',
+      name: 'Bad Anim Enemy',
+      baseHp: 20,
+      speed: 50,
+      damage: 5,
+      radius: 10,
+      height: 20,
+      attackRange: 20,
+      attackCooldown: 1,
+      burstReward: 1,
+      essenceReward: 1,
+      cost: 1,
+      minNight: 2,
+      weight: 1,
+      tags: [],
+      targetPriority: 'camp_only',
+      aggroRadius: 0,
+      attackMode: 'melee',
+      visual: { shape: 'wedge' },
+      sprite: {
+        src: './assets/sheet.png',
+        frames: 1.5,
+        fps: 0,
+        rows: 0,
+        animations: {
+          idle: { src: '   ', frames: 0, row: -1 }
+        }
+      }
+    });
+
+    const res = validateRegistry();
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.includes('bad_anim_enemy') && e.includes('frames'))).toBe(true);
+    expect(res.errors.some((e) => e.includes('bad_anim_enemy') && e.includes('fps'))).toBe(true);
+    expect(res.errors.some((e) => e.includes('bad_anim_enemy') && e.includes('rows'))).toBe(true);
+    expect(
+      res.errors.some((e) => e.includes('bad_anim_enemy') && e.includes('animations.idle') && e.includes('src'))
+    ).toBe(true);
+    expect(
+      res.errors.some((e) => e.includes('bad_anim_enemy') && e.includes('animations.idle') && e.includes('row'))
+    ).toBe(true);
+  });
+
+  it('resolves animation clip fallback priorities and frame source rectangles', () => {
+    const norm = normalizeSpriteSpec({
+      src: './assets/sheet.png',
+      animations: {
+        idle: { row: 0, frames: 2, fps: 4 },
+        walk: { row: 1, frames: 4, fps: 8 },
+        attack: { row: 1, frames: 3, fps: 10, loop: false }
+      }
+    })!;
+
+    // Fallback order: dash -> walk -> idle
+    expect(resolveSpriteAnimClip(norm, 'dash')?.row).toBe(1);
+    expect(resolveSpriteAnimClip(norm, 'dash')?.frames).toBe(4);
+    expect(resolveSpriteAnimClip(norm, 'attack')?.loop).toBe(false);
+    expect(resolveSpriteAnimClip(norm, 'walk')?.frames).toBe(4);
+    expect(resolveSpriteAnimClip(norm, 'idle')?.frames).toBe(2);
+
+    // Uneven multi-row sheet (2-frame idle + 4-frame walk in 256x128 -> 64x64 cells)
+    const idleClip = resolveSpriteAnimClip(norm, 'idle')!;
+    const idleRect = resolveSpriteFrameRect(norm, 256, 128, idleClip, { animTime: 0.3 });
+    expect(idleRect).toEqual({
+      srcX: 64,
+      srcY: 0,
+      srcW: 64,
+      srcH: 64,
+      frameIndex: 1,
+      frameCount: 2
+    });
+
+    // One-shot animProgress clamping
+    const atkClip = resolveSpriteAnimClip(norm, 'attack')!;
+    expect(resolveSpriteFrameRect(norm, 256, 128, atkClip, { animProgress: 0 }).frameIndex).toBe(0);
+    expect(resolveSpriteFrameRect(norm, 256, 128, atkClip, { animProgress: 0.5 }).frameIndex).toBe(1);
+    expect(resolveSpriteFrameRect(norm, 256, 128, atkClip, { animProgress: 1.0 }).frameIndex).toBe(2);
+
+    // Explicit frameIndex wraps cleanly (including negative indices)
+    const walkClip = resolveSpriteAnimClip(norm, 'walk')!;
+    expect(resolveSpriteFrameRect(norm, 256, 128, walkClip, { frameIndex: -1 }).frameIndex).toBe(3);
+    expect(resolveSpriteFrameRect(norm, 256, 128, walkClip, { frameIndex: 5 }).frameIndex).toBe(1);
+
+    // Single-frame static sprite
+    const staticNorm = normalizeSpriteSpec('./assets/static.png')!;
+    expect(resolveSpriteFrameRect(staticNorm, 100, 80, null)).toEqual({
+      srcX: 0,
+      srcY: 0,
+      srcW: 100,
+      srcH: 80,
+      frameIndex: 0,
+      frameCount: 1
+    });
+  });
+
+  it('slices frames, preserves frame aspect ratio, applies transforms, and falls back while clip strips load', () => {
+    const prevImage = globalThis.Image;
+    const readySrcs = new Map<string, { w: number; h: number }>();
+
+    class FakeImage {
+      decoding = '';
+      onerror: (() => void) | null = null;
+      complete = false;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      private _src = '';
+      get src() {
+        return this._src;
+      }
+      set src(val: string) {
+        this._src = val;
+        const dims = readySrcs.get(val);
+        if (dims) {
+          this.complete = true;
+          this.naturalWidth = dims.w;
+          this.naturalHeight = dims.h;
+        }
+      }
+    }
+
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    try {
+      const assets = new AssetManager();
+      readySrcs.set('./assets/strip.png', { w: 256, h: 64 });
+      readySrcs.set('./assets/base.png', { w: 64, h: 64 });
+
+      const calls: {
+        translate: [number, number][];
+        rotate: number[];
+        drawImage: unknown[][];
+      } = { translate: [], rotate: [], drawImage: [] };
+
+      const mockCtx = {
+        globalAlpha: 1,
+        imageSmoothingEnabled: true,
+        save: () => {},
+        restore: () => {},
+        translate: (x: number, y: number) => calls.translate.push([x, y]),
+        rotate: (rad: number) => calls.rotate.push(rad),
+        scale: () => {},
+        drawImage: (...args: unknown[]) => calls.drawImage.push(args)
+      } as unknown as CanvasRenderingContext2D;
+
+      // Prime image cache
+      expect(assets.drawSprite25D(mockCtx, './assets/strip.png', 100, 200, 40)).toBe(false);
+
+      // Draw frame 2 of a 4-frame 256x64 strip -> square 40x40 dest, srcX=128
+      const ok = assets.drawSprite25D(
+        mockCtx,
+        { src: './assets/strip.png', frames: 4, fps: 8 },
+        100,
+        200,
+        40,
+        false,
+        { animTime: 0.26, rotation: 0.15, offsetX: 4, offsetY: -2 }
+      );
+      expect(ok).toBe(true);
+      expect(calls.translate[0]).toEqual([104, 198]);
+      expect(calls.rotate[0]).toBeCloseTo(0.15, 5);
+      expect(calls.drawImage[0]).toEqual([
+        expect.anything(),
+        128, // srcX (frame 2 * 64)
+        0,   // srcY
+        64,  // srcW
+        64,  // srcH
+        -20, // -drawW/2 (square aspect ratio preserved!)
+        -40, // -drawH
+        40,  // drawW
+        40   // drawH
+      ]);
+
+      // Separate walk clip not loaded yet -> falls back to ready base.png
+      const specWithSeparateClip = {
+        src: './assets/base.png',
+        animations: {
+          walk: { src: './assets/walk_loading.png', frames: 4, fps: 10 }
+        }
+      };
+      // Prime base.png
+      assets.drawSprite25D(mockCtx, specWithSeparateClip, 50, 60, 32, false, { animState: 'idle' });
+      calls.drawImage.length = 0;
+      const fellBack = assets.drawSprite25D(mockCtx, specWithSeparateClip, 50, 60, 32, false, {
+        animState: 'walk',
+        animTime: 0.3
+      });
+      expect(fellBack).toBe(true);
+      expect(calls.drawImage[0].slice(1, 5)).toEqual([0, 0, 64, 64]);
+    } finally {
+      globalThis.Image = prevImage;
+    }
   });
 });

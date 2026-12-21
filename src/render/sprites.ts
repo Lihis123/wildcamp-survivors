@@ -19,6 +19,11 @@ import type {
   TrainerId,
   VisualEffect
 } from '../engine/types';
+import {
+  computeCompanionAnimPose,
+  computeEnemyAnimPose,
+  computePlayerAnimPose
+} from './animation';
 import { assetManager, type AssetManager } from './assets';
 import { GROUND_TILT } from './projection';
 
@@ -294,7 +299,12 @@ export function drawCampStructure25D(
 
     // Logs (or custom campfire sprite base)
     const fireSpec = assets.resolveCampStructureSprite('campfire');
-    if (assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false)) {
+    if (
+      assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false, {
+        animState: 'idle',
+        animTime: time
+      })
+    ) {
       // Keep dynamic flame rising above custom campfire base
     } else {
       ctx.strokeStyle = '#5c391e';
@@ -620,7 +630,7 @@ export function drawShrine25D(
       sy,
       68 * zoom,
       false,
-      { alpha: shrine.captured ? 0.65 : 1 }
+      { alpha: shrine.captured ? 0.65 : 1, animState: 'idle', animTime: time }
     )
   ) {
     ctx.restore();
@@ -776,15 +786,54 @@ export function drawPlayer25D(
   player: PlayerState,
   zoom: number,
   trainerId: TrainerId = 'ranger',
-  assets: AssetManager = assetManager
+  assets: AssetManager = assetManager,
+  time = 0,
+  reducedMotion = false
 ): void {
   const r = player.radius * zoom;
   const h = player.height * zoom;
-  const flip = Math.cos(player.facing) < -0.15 ? -1 : 1;
+  const flip: 1 | -1 = Math.cos(player.facing) < -0.15 ? -1 : 1;
+  const pose = computePlayerAnimPose(player, time, flip, reducedMotion);
+  const trainerSpec = assets.resolveTrainerSprite(trainerId);
+  const poseOffsetX = pose.offsetX * zoom;
+  const poseOffsetY = pose.offsetY * zoom;
 
   ctx.save();
-  // Cyan dash aura while dashing
+  // Cyan dash aura & translucent afterimage ghosts while dashing
   if (player.dashTimer > 0) {
+    if (!reducedMotion) {
+      const vMag = Math.hypot(player.vx, player.vy);
+      const dirX = vMag > 0.01 ? player.vx / vMag : Math.cos(player.facing);
+      const dirY = vMag > 0.01 ? player.vy / vMag : Math.sin(player.facing);
+      const ghosts = [
+        { step: 26, alpha: 0.17 },
+        { step: 14, alpha: 0.34 }
+      ];
+      for (const ghost of ghosts) {
+        const gx = sx - dirX * ghost.step * zoom;
+        const gy = sy - dirY * GROUND_TILT * ghost.step * zoom;
+        const drewGhost = assets.drawSprite25D(ctx, trainerSpec, gx, gy, h * 1.25, flip < 0, {
+          scaleX: pose.scaleX,
+          scaleY: pose.scaleY,
+          rotation: pose.rotation,
+          alpha: ghost.alpha,
+          tintColor: '#8fd2ff',
+          animState: pose.state,
+          animTime: pose.animTime,
+          animProgress: pose.animProgress
+        });
+        if (!drewGhost) {
+          ctx.save();
+          ctx.globalAlpha = ghost.alpha;
+          ctx.fillStyle = '#8fd2ff';
+          ctx.beginPath();
+          ctx.ellipse(gx, gy - h * 0.45, r * 0.85, h * 0.46, pose.rotation, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
     ctx.strokeStyle = 'rgba(143, 210, 255, 0.85)';
     ctx.lineWidth = Math.max(2, 3.5 * zoom);
     ctx.beginPath();
@@ -792,16 +841,24 @@ export function drawPlayer25D(
     ctx.stroke();
     ctx.globalAlpha = 0.82;
   }
-  const drewTrainer = assets.drawSprite25D(
-    ctx,
-    assets.resolveTrainerSprite(trainerId),
-    sx,
-    sy,
-    h * 1.25,
-    flip < 0,
-    { hitFlash: player.hitFlash > 0 }
-  );
+  const drewTrainer = assets.drawSprite25D(ctx, trainerSpec, sx, sy, h * 1.25, flip < 0, {
+    scaleX: pose.scaleX,
+    scaleY: pose.scaleY,
+    rotation: pose.rotation,
+    offsetX: poseOffsetX,
+    offsetY: poseOffsetY,
+    hitFlash: player.hitFlash > 0,
+    animState: pose.state,
+    animTime: pose.animTime,
+    animProgress: pose.animProgress
+  });
   if (!drewTrainer) {
+    ctx.save();
+    ctx.translate(sx + poseOffsetX, sy + poseOffsetY);
+    ctx.rotate(pose.rotation);
+    ctx.scale(pose.scaleX, pose.scaleY);
+    ctx.translate(-sx, -sy);
+
     // Cloak / body upright trapezoid
     ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : '#335f8c';
     ctx.beginPath();
@@ -836,6 +893,7 @@ export function drawPlayer25D(
     ctx.beginPath();
     ctx.arc(sx + flip * r * 0.28, headY + r * 0.08, Math.max(1.5, 2 * zoom), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   if (player.hp < player.maxHp) {
@@ -852,13 +910,16 @@ export function drawCompanion25D(
   zoom: number,
   time: number,
   colorBlindGlyphs = false,
-  assets: AssetManager = assetManager
+  assets: AssetManager = assetManager,
+  reducedMotion = false
 ): void {
   const meta = getElementMeta(comp.element);
   const r = comp.radius * zoom;
   const h = comp.height * zoom;
-  const flip = Math.cos(comp.facing) < -0.15 ? -1 : 1;
-  const pulse = comp.attackAnim > 0 ? 1.18 : 1.0;
+  const flip: 1 | -1 = Math.cos(comp.facing) < -0.15 ? -1 : 1;
+  const pose = computeCompanionAnimPose(comp, time, flip, reducedMotion);
+  const poseOffsetX = pose.offsetX * zoom;
+  const poseOffsetY = pose.offsetY * zoom;
 
   ctx.save();
   if (comp.fainted) ctx.globalAlpha = 0.45;
@@ -904,12 +965,24 @@ export function drawCompanion25D(
     h * 1.32,
     flip < 0,
     {
-      scaleX: pulse,
-      scaleY: pulse,
-      hitFlash: comp.hitFlash > 0
+      scaleX: pose.scaleX,
+      scaleY: pose.scaleY,
+      rotation: pose.rotation,
+      offsetX: poseOffsetX,
+      offsetY: poseOffsetY,
+      hitFlash: comp.hitFlash > 0,
+      animState: pose.state,
+      animTime: pose.animTime,
+      animProgress: pose.animProgress
     }
   );
   if (!drewComp) {
+    ctx.save();
+    ctx.translate(sx + poseOffsetX, sy + poseOffsetY);
+    ctx.rotate(pose.rotation);
+    ctx.scale(pose.scaleX, pose.scaleY);
+    ctx.translate(-sx, -sy);
+
     const bodyFill = comp.hitFlash > 0 ? '#ffffff' : meta.color;
     ctx.fillStyle = bodyFill;
     ctx.strokeStyle = meta.dark;
@@ -935,7 +1008,7 @@ export function drawCompanion25D(
 
     // Main upright body capsule
     ctx.beginPath();
-    ctx.ellipse(sx, sy - h * 0.45, r * pulse, h * 0.5 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy - h * 0.45, r, h * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -950,6 +1023,7 @@ export function drawCompanion25D(
     ctx.beginPath();
     ctx.arc(sx + flip * r * 0.25, sy - h * 0.58, Math.max(1.6, 2.3 * zoom), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   // Level stars above head
@@ -982,14 +1056,19 @@ export function drawEnemy25D(
   e: EnemyInstance,
   zoom: number,
   colorBlindGlyphs = false,
-  assets: AssetManager = assetManager
+  assets: AssetManager = assetManager,
+  time = 0,
+  reducedMotion = false
 ): void {
   const meta = getElementMeta(e.element);
   const def = getEnemyDef(e.archetype);
   const statusHint = getStatusRenderHint(e);
   const r = e.radius * zoom;
   const h = e.height * zoom;
-  const flip = Math.cos(e.facing) < -0.15 ? -1 : 1;
+  const flip: 1 | -1 = Math.cos(e.facing) < -0.15 ? -1 : 1;
+  const pose = computeEnemyAnimPose(e, time, flip, reducedMotion);
+  const poseOffsetX = pose.offsetX * zoom;
+  const poseOffsetY = pose.offsetY * zoom;
 
   ctx.save();
   const drewEnemy = assets.drawSprite25D(
@@ -1000,8 +1079,16 @@ export function drawEnemy25D(
     h * (e.isBoss ? 1.2 : 1.28),
     flip < 0,
     {
+      scaleX: pose.scaleX,
+      scaleY: pose.scaleY,
+      rotation: pose.rotation,
+      offsetX: poseOffsetX,
+      offsetY: poseOffsetY,
       hitFlash: e.hitFlash > 0,
-      tintColor: statusHint.tintColor
+      tintColor: statusHint.tintColor,
+      animState: pose.state,
+      animTime: pose.animTime,
+      animProgress: pose.animProgress
     }
   );
 
@@ -1014,6 +1101,12 @@ export function drawEnemy25D(
   }
 
   if (!drewEnemy) {
+    ctx.save();
+    ctx.translate(sx + poseOffsetX, sy + poseOffsetY);
+    ctx.rotate(pose.rotation);
+    ctx.scale(pose.scaleX, pose.scaleY);
+    ctx.translate(-sx, -sy);
+
     const baseFill =
       e.hitFlash > 0 ? '#ffffff' : (statusHint.tintColor ?? meta.dark);
 
@@ -1085,6 +1178,7 @@ export function drawEnemy25D(
     ctx.beginPath();
     ctx.arc(sx + flip * r * 0.28, sy - h * 0.62, Math.max(1.5, (e.isBoss ? 4.2 : 2.3) * zoom), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   if (e.hp < e.maxHp && !e.isBoss) {
@@ -1148,7 +1242,12 @@ export function drawDayEvent25D(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  if (assets.drawSprite25D(ctx, assets.resolveDayEventSprite(ev.kind), sx, sy, 56 * zoom, false)) {
+  if (
+    assets.drawSprite25D(ctx, assets.resolveDayEventSprite(ev.kind), sx, sy, 56 * zoom, false, {
+      animState: 'idle',
+      animTime: time
+    })
+  ) {
     ctx.restore();
     return;
   }

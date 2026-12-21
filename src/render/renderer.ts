@@ -622,7 +622,17 @@ export class Renderer {
           const pl = cmd.ref as PlayerState;
           ctx.save();
           if (cmd.alpha < 1) ctx.globalAlpha = cmd.alpha;
-          drawPlayer25D(ctx, cmd.sx, cmd.sy, pl, zoom, pl.trainerId ?? state.trainerId, this.assets);
+          drawPlayer25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            pl,
+            zoom,
+            pl.trainerId ?? state.trainerId,
+            this.assets,
+            state.time,
+            reducedMotion
+          );
           ctx.restore();
           if (state.coopMode) {
             const nameLabel = pl.downed ? `${pl.name ?? 'Trainer'} · DOWN` : (pl.name ?? 'Trainer');
@@ -670,7 +680,8 @@ export class Renderer {
             zoom,
             state.time,
             colorBlindGlyphs,
-            this.assets
+            this.assets,
+            reducedMotion
           );
           break;
         case 'enemy':
@@ -681,7 +692,9 @@ export class Renderer {
             cmd.ref as EnemyInstance,
             zoom,
             colorBlindGlyphs,
-            this.assets
+            this.assets,
+            state.time,
+            reducedMotion
           );
           break;
         case 'projectile':

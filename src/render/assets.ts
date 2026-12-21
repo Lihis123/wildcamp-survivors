@@ -8,6 +8,8 @@ import {
   getRelicDef,
   getSpeciesDef,
   getTrainerDef,
+  type SpriteAnimClipSpec,
+  type SpriteAnimState,
   type SpriteAssetSpec
 } from '../content/index';
 import type {
@@ -22,12 +24,38 @@ import type {
   TrainerId
 } from '../engine/types';
 
+export interface NormalizedSpriteAnimClip {
+  src?: string;
+  frames: number;
+  fps: number;
+  row: number;
+  startFrame: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  loop: boolean;
+}
+
 export interface NormalizedSpriteSpec {
   src: string;
   scale: number;
   offsetY: number;
   flipDefault: boolean;
   pixelArt: boolean;
+  frames?: number;
+  fps?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  rows?: number;
+  animations?: Partial<Record<SpriteAnimState, NormalizedSpriteAnimClip>>;
+}
+
+export interface SpriteFrameRect {
+  srcX: number;
+  srcY: number;
+  srcW: number;
+  srcH: number;
+  frameIndex: number;
+  frameCount: number;
 }
 
 export interface AudioAssetManifest {
@@ -93,6 +121,49 @@ export interface DrawSpriteOptions {
   alpha?: number;
   hitFlash?: boolean;
   tintColor?: string | null;
+  rotation?: number;
+  offsetX?: number;
+  offsetY?: number;
+  animState?: SpriteAnimState;
+  animTime?: number;
+  animProgress?: number;
+  frameIndex?: number;
+}
+
+const DEFAULT_ANIM_FPS = 8;
+
+function sanitizePosInt(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : undefined;
+}
+
+function sanitizeNonNegInt(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
+}
+
+function sanitizePosFinite(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+}
+
+function normalizeAnimClip(clip: SpriteAnimClipSpec | undefined): NormalizedSpriteAnimClip | null {
+  if (!clip || typeof clip !== 'object') return null;
+  const frames = sanitizePosInt(clip.frames);
+  if (!frames) return null;
+  const out: NormalizedSpriteAnimClip = {
+    frames,
+    fps: sanitizePosFinite(clip.fps) ?? DEFAULT_ANIM_FPS,
+    row: sanitizeNonNegInt(clip.row) ?? 0,
+    startFrame: sanitizeNonNegInt(clip.startFrame) ?? 0,
+    loop: clip.loop !== false
+  };
+  if (typeof clip.src === 'string') {
+    const trimmed = clip.src.trim();
+    if (trimmed) out.src = trimmed;
+  }
+  const fw = sanitizePosInt(clip.frameWidth);
+  if (fw !== undefined) out.frameWidth = fw;
+  const fh = sanitizePosInt(clip.frameHeight);
+  if (fh !== undefined) out.frameHeight = fh;
+  return out;
 }
 
 export function normalizeSpriteSpec(
@@ -112,7 +183,7 @@ export function normalizeSpriteSpec(
   }
   const trimmed = spec.src?.trim();
   if (!trimmed) return null;
-  return {
+  const out: NormalizedSpriteSpec = {
     src: trimmed,
     scale:
       typeof spec.scale === 'number' && Number.isFinite(spec.scale) && spec.scale > 0
@@ -122,6 +193,118 @@ export function normalizeSpriteSpec(
     flipDefault: Boolean(spec.flipDefault),
     pixelArt: Boolean(spec.pixelArt)
   };
+  const frames = sanitizePosInt(spec.frames);
+  if (frames !== undefined) out.frames = frames;
+  const fps = sanitizePosFinite(spec.fps);
+  if (fps !== undefined) out.fps = fps;
+  const fw = sanitizePosInt(spec.frameWidth);
+  if (fw !== undefined) out.frameWidth = fw;
+  const fh = sanitizePosInt(spec.frameHeight);
+  if (fh !== undefined) out.frameHeight = fh;
+  const rows = sanitizePosInt(spec.rows);
+  if (rows !== undefined) out.rows = rows;
+  if (spec.animations && typeof spec.animations === 'object') {
+    const anims: Partial<Record<SpriteAnimState, NormalizedSpriteAnimClip>> = {};
+    let count = 0;
+    for (const [k, raw] of Object.entries(spec.animations)) {
+      const normalized = normalizeAnimClip(raw);
+      if (normalized) {
+        anims[k as SpriteAnimState] = normalized;
+        count++;
+      }
+    }
+    if (count > 0) {
+      out.animations = anims;
+    }
+  }
+  return out;
+}
+
+const ANIM_FALLBACK_ORDER: Record<SpriteAnimState, readonly SpriteAnimState[]> = {
+  dash: ['dash', 'walk', 'idle'],
+  attack: ['attack', 'idle', 'walk'],
+  walk: ['walk', 'idle'],
+  idle: ['idle', 'walk']
+};
+
+export function resolveSpriteAnimClip(
+  norm: NormalizedSpriteSpec,
+  state?: SpriteAnimState
+): NormalizedSpriteAnimClip | null {
+  if (!norm.animations) return null;
+  const order = ANIM_FALLBACK_ORDER[state ?? 'idle'];
+  for (const candidate of order) {
+    const clip = norm.animations[candidate];
+    if (clip) return clip;
+  }
+  return null;
+}
+
+export function resolveSpriteFrameRect(
+  norm: NormalizedSpriteSpec,
+  imgWidth: number,
+  imgHeight: number,
+  clip: NormalizedSpriteAnimClip | null,
+  opts?: DrawSpriteOptions
+): SpriteFrameRect {
+  const frameCount = clip?.frames ?? norm.frames ?? 1;
+  const fps = clip?.fps ?? norm.fps ?? DEFAULT_ANIM_FPS;
+  const loop = clip?.loop ?? true;
+  const startCol = clip?.startFrame ?? 0;
+  const row = clip?.row ?? 0;
+
+  let frameIndex = 0;
+  if (frameCount > 1) {
+    if (opts?.frameIndex !== undefined && Number.isFinite(opts.frameIndex)) {
+      frameIndex = ((Math.floor(opts.frameIndex) % frameCount) + frameCount) % frameCount;
+    } else if (!loop && opts?.animProgress !== undefined && Number.isFinite(opts.animProgress)) {
+      const p = Math.max(0, Math.min(0.9999, opts.animProgress));
+      frameIndex = Math.floor(p * frameCount);
+    } else {
+      const raw = Math.floor(Math.max(0, opts?.animTime ?? 0) * fps);
+      frameIndex = loop ? raw % frameCount : Math.min(frameCount - 1, raw);
+    }
+  }
+
+  const usesSeparateFile = Boolean(clip?.src && clip.src !== norm.src);
+  const sharedClips = norm.animations
+    ? Object.values(norm.animations).filter(
+        (c): c is NormalizedSpriteAnimClip => Boolean(c && (!c.src || c.src === norm.src))
+      )
+    : [];
+
+  let totalRows = 1;
+  if (usesSeparateFile) {
+    totalRows = row + 1;
+  } else if (norm.rows !== undefined) {
+    totalRows = norm.rows;
+  } else {
+    for (const c of sharedClips) {
+      if (c.row + 1 > totalRows) totalRows = c.row + 1;
+    }
+  }
+
+  let maxCols = Math.max(1, startCol + frameCount);
+  if (!usesSeparateFile) {
+    if (norm.frames !== undefined && norm.frames > maxCols) maxCols = norm.frames;
+    for (const c of sharedClips) {
+      const end = c.startFrame + c.frames;
+      if (end > maxCols) maxCols = end;
+    }
+  }
+
+  const srcW = Math.max(
+    1,
+    Math.min(imgWidth, clip?.frameWidth ?? norm.frameWidth ?? imgWidth / Math.max(1, maxCols))
+  );
+  const srcH = Math.max(
+    1,
+    Math.min(imgHeight, clip?.frameHeight ?? norm.frameHeight ?? imgHeight / Math.max(1, totalRows))
+  );
+  const srcX = Math.max(0, Math.min(imgWidth - srcW, (startCol + frameIndex) * srcW));
+  const srcY = Math.max(0, Math.min(imgHeight - srcH, row * srcH));
+
+  return { srcX, srcY, srcW, srcH, frameIndex, frameCount };
 }
 
 export function createEmptyManifest(): AssetManifest {
@@ -250,10 +433,23 @@ export class AssetManager {
   ): boolean {
     const norm = normalizeSpriteSpec(spec);
     if (!norm) return false;
-    const img = this.getImage(norm.src);
+
+    const clip = resolveSpriteAnimClip(norm, opts?.animState);
+    let effectiveClip = clip;
+    let img: HTMLImageElement | null = null;
+    if (clip?.src && clip.src !== norm.src) {
+      img = this.getImage(clip.src);
+      if (!img) {
+        effectiveClip = null;
+      }
+    }
+    if (!img) {
+      img = this.getImage(norm.src);
+    }
     if (!img) return false;
 
-    const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+    const rect = resolveSpriteFrameRect(norm, img.naturalWidth, img.naturalHeight, effectiveClip, opts);
+    const aspect = rect.srcW / Math.max(1, rect.srcH);
     const drawH = Math.max(1, targetHeight * norm.scale * (opts?.scaleY ?? 1));
     const drawW = Math.max(1, drawH * aspect * (opts?.scaleX ?? 1));
     const shouldFlip = flipX !== norm.flipDefault;
@@ -266,34 +462,37 @@ export class AssetManager {
     if (norm.pixelArt) {
       ctx.imageSmoothingEnabled = false;
     }
-    ctx.translate(sx, anchorY);
+    ctx.translate(sx + (opts?.offsetX ?? 0), anchorY + (opts?.offsetY ?? 0));
+    if (opts?.rotation) {
+      ctx.rotate(opts.rotation);
+    }
     if (shouldFlip) {
       ctx.scale(-1, 1);
     }
 
     if (opts?.hitFlash || opts?.tintColor) {
-      const scratch = this.getTintScratch(img.naturalWidth, img.naturalHeight);
+      const sw = Math.max(1, Math.ceil(rect.srcW));
+      const sh = Math.max(1, Math.ceil(rect.srcH));
+      const scratch = this.getTintScratch(sw, sh);
       if (scratch) {
         const sCtx = scratch.ctx;
-        const iw = img.naturalWidth;
-        const ih = img.naturalHeight;
         sCtx.globalCompositeOperation = 'source-over';
-        sCtx.clearRect(0, 0, iw, ih);
-        sCtx.drawImage(img, 0, 0, iw, ih);
+        sCtx.clearRect(0, 0, sw, sh);
+        sCtx.drawImage(img, rect.srcX, rect.srcY, rect.srcW, rect.srcH, 0, 0, sw, sh);
         sCtx.globalCompositeOperation = 'source-in';
         sCtx.fillStyle = opts.hitFlash ? '#ffffff' : (opts.tintColor ?? '#ffffff');
-        sCtx.fillRect(0, 0, iw, ih);
+        sCtx.fillRect(0, 0, sw, sh);
         sCtx.globalCompositeOperation = 'source-over';
         if (!opts.hitFlash && opts.tintColor) {
-          ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+          ctx.drawImage(img, rect.srcX, rect.srcY, rect.srcW, rect.srcH, -drawW * 0.5, -drawH, drawW, drawH);
           ctx.globalAlpha *= 0.35;
         }
-        ctx.drawImage(scratch.canvas, 0, 0, iw, ih, -drawW * 0.5, -drawH, drawW, drawH);
+        ctx.drawImage(scratch.canvas, 0, 0, sw, sh, -drawW * 0.5, -drawH, drawW, drawH);
       } else {
-        ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+        ctx.drawImage(img, rect.srcX, rect.srcY, rect.srcW, rect.srcH, -drawW * 0.5, -drawH, drawW, drawH);
       }
     } else {
-      ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
+      ctx.drawImage(img, rect.srcX, rect.srcY, rect.srcW, rect.srcH, -drawW * 0.5, -drawH, drawW, drawH);
     }
 
     ctx.restore();

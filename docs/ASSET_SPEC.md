@@ -68,11 +68,72 @@ Any sprite entry in `manifest.json` or a content definition accepts either a sho
 ```
 | Field | Default | Effect |
 |---|---|---|
-| `src` | *(required)* | Relative URL to `.png` (non-empty string). |
+| `src` | *(required)* | Relative URL to `.png` (non-empty string). Used as static fallback while any separate animation strip loads. |
 | `scale` | `1` | Multiplies `targetHeight` (must be finite and `> 0`; invalid values fall back to `1` in `normalizeSpriteSpec` and fail registry validation). |
 | `offsetY` | `0` | Vertical foot-anchor offset in base units, scaled by `targetHeight / 32`. Positive moves feet **down** on screen. |
 | `flipDefault` | `false` | Set `true` if the source PNG faces **left** instead of right. |
 | `pixelArt` | `false` | When `true`, sets `ctx.imageSmoothingEnabled = false` for crisp nearest-neighbor pixel scaling. |
+| `frames` | `1` | Optional positive integer frame count for a single horizontal sprite strip. |
+| `fps` | `8` | Optional playback speed (finite `> 0`) for strip playback. |
+| `frameWidth` | *(auto)* | Optional positive integer source frame width in pixels (otherwise `img.naturalWidth / maxCols`). |
+| `frameHeight` | *(auto)* | Optional positive integer source frame height in pixels (otherwise `img.naturalHeight / totalRows`). |
+| `rows` | *(auto)* | Optional positive integer row count for multi-row packed sheets. |
+| `animations` | *(none)* | Optional map of state clips (`idle`, `walk`, `attack`, `dash`) specifying `{ src?, frames, fps?, row?, startFrame?, frameWidth?, frameHeight?, loop? }`. |
+
+#### 2.4.1 Two-Layer Character Animation (Procedural + Optional Sprite Sheets)
+
+**Layer 1 — Automatic Procedural 2.5D Motion (`src/render/animation.ts`):**
+Applied automatically to all trainers, companions, and enemies (both PNG sprites and procedural fallbacks), anchored around the bottom-center foot pivot so ground rings, HP/shield bars, stage stars, affix pips, and element badges stay upright:
+- **Walk waddle & squash-and-stretch:** Driven by existing `walkPhase` (pairs with engine `z` hop without double-bouncing Y).
+- **Idle breathing:** Subtle per-entity phase-shifted squash/stretch (`hashEntityPhase(id)` so crowds do not breathe in unison).
+- **Trainer dash:** Forward lean, horizontal stretch, and two translucent cyan afterimage ghosts derived from `(vx, vy)` (or `facing`).
+- **Companion attack lunge:** Forward snap offset, lean, and pop synced to `attackAnim`.
+- **Enemy windup coil / tremor & charger lunge:** Squash coil + tremor during `attackWindupTimer` / `chargeWindup`, forward stretch during active charge.
+- **Hit recoil:** Brief knockback lean/squash on `hitFlash` (dampened on bosses).
+- **`reducedMotion`:** Dampens or disables rocking/squash/afterimages when enabled.
+
+**Layer 2 — Optional Sprite Sheets & Multi-State Clips (`src/render/assets.ts`):**
+Single-frame PNGs continue to work with zero manifest changes. To upgrade any unit (or prop/shrine) to frame animation, use one of three layouts:
+
+1. **Single horizontal strip** (e.g. a 256×64 4-frame idle/walk strip):
+```json
+{
+  "src": "./assets/sprites/enemies/swarmer_strip.png",
+  "pixelArt": true,
+  "frames": 4,
+  "fps": 8
+}
+```
+
+2. **Separate strip PNGs per state** (base `src` stays visible until the state strip finishes loading):
+```json
+{
+  "src": "./assets/sprites/trainers/ranger.png",
+  "pixelArt": true,
+  "animations": {
+    "idle": { "src": "./assets/sprites/trainers/ranger_idle.png", "frames": 2, "fps": 4 },
+    "walk": { "src": "./assets/sprites/trainers/ranger_walk.png", "frames": 4, "fps": 10 },
+    "dash": { "src": "./assets/sprites/trainers/ranger_dash.png", "frames": 2, "fps": 12, "loop": false }
+  }
+}
+```
+
+3. **Multi-row packed sheet** (single image, row index per state):
+```json
+{
+  "src": "./assets/sprites/trainers/ranger_sheet.png",
+  "pixelArt": true,
+  "rows": 4,
+  "animations": {
+    "idle": { "row": 0, "frames": 2, "fps": 4 },
+    "walk": { "row": 1, "frames": 4, "fps": 10 },
+    "attack": { "row": 2, "frames": 3, "fps": 12, "loop": false },
+    "dash": { "row": 3, "frames": 2, "fps": 12, "loop": false }
+  }
+}
+```
+
+State fallback order when a clip is omitted: `dash` → `walk` → `idle`, `attack` → `idle` → `walk`, `walk` → `idle`, `idle` → `walk`. Hit-flash and status tinting slice only the active frame into the scratch canvas so adjacent frames never bleed.
 
 ### 2.5 Exact Target Heights & Runtime Modifiers (Canvas Battlefield)
 Matches [`src/render/sprites.ts`](../src/render/sprites.ts) verbatim:
