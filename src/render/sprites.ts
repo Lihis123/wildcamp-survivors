@@ -93,6 +93,214 @@ export function drawGroundShadow(
   ctx.restore();
 }
 
+const pondCanvasCache = new Map<string, HTMLCanvasElement>();
+
+const POND_BAYER_4X4 = [
+  0 / 16, 8 / 16, 2 / 16, 10 / 16,
+  12 / 16, 4 / 16, 14 / 16, 6 / 16,
+  3 / 16, 11 / 16, 1 / 16, 9 / 16,
+  15 / 16, 7 / 16, 13 / 16, 5 / 16
+];
+
+interface PondTheme {
+  bankOuter: readonly [number, number, number];
+  bankLip: readonly [number, number, number];
+  wallDark: readonly [number, number, number];
+  wallMid: readonly [number, number, number];
+  foam: readonly [number, number, number];
+  shallow: readonly [number, number, number];
+  mid: readonly [number, number, number];
+  deep: readonly [number, number, number];
+}
+
+const POND_THEMES: Record<string, PondTheme> = {
+  woodland: {
+    bankOuter: [28, 42, 28],
+    bankLip: [84, 72, 54],
+    wallDark: [44, 36, 28],
+    wallMid: [60, 50, 38],
+    foam: [86, 132, 138],
+    shallow: [52, 98, 110],
+    mid: [38, 76, 89],
+    deep: [28, 58, 71]
+  },
+  fen: {
+    bankOuter: [20, 34, 28],
+    bankLip: [64, 62, 44],
+    wallDark: [36, 34, 24],
+    wallMid: [50, 48, 34],
+    foam: [78, 122, 112],
+    shallow: [44, 88, 82],
+    mid: [30, 68, 64],
+    deep: [22, 50, 50]
+  },
+  highlands: {
+    bankOuter: [34, 42, 40],
+    bankLip: [94, 102, 98],
+    wallDark: [46, 54, 56],
+    wallMid: [66, 74, 76],
+    foam: [108, 146, 158],
+    shallow: [62, 102, 118],
+    mid: [44, 78, 96],
+    deep: [32, 58, 74]
+  },
+  ruins: {
+    bankOuter: [26, 36, 34],
+    bankLip: [82, 92, 84],
+    wallDark: [40, 48, 44],
+    wallMid: [58, 68, 62],
+    foam: [92, 134, 134],
+    shallow: [50, 94, 98],
+    mid: [36, 72, 78],
+    deep: [24, 52, 58]
+  },
+  ashen: {
+    bankOuter: [26, 20, 18],
+    bankLip: [76, 62, 56],
+    wallDark: [40, 32, 28],
+    wallMid: [56, 46, 40],
+    foam: [108, 114, 116],
+    shallow: [66, 78, 86],
+    mid: [46, 58, 66],
+    deep: [32, 42, 50]
+  }
+};
+
+function getPixelPondCanvas(biome: BiomeId, radius: number, variant: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const rBucket = Math.max(18, Math.round(radius / 4) * 4);
+  const v = ((Math.floor(variant) % 6) + 6) % 6;
+  const key = `${biome}:${rBucket}:${v}`;
+  const cached = pondCanvasCache.get(key);
+  if (cached) return cached;
+
+  const halfW = Math.max(22, Math.round(rBucket * 0.68));
+  const halfH = Math.max(16, Math.round(halfW * GROUND_TILT));
+  const pad = 7;
+  const cw = (halfW + pad) * 2;
+  const ch = (halfH + pad) * 2;
+  const c = document.createElement('canvas');
+  c.width = cw;
+  c.height = ch;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  const theme = POND_THEMES[biome] ?? POND_THEMES.woodland;
+  const imgData = g.createImageData(cw, ch);
+  const d = imgData.data;
+  const cx = cw * 0.5;
+  const cy = ch * 0.5;
+  const p1 = v * 1.15;
+  const p2 = v * 2.35 + 0.8;
+  const p3 = v * 0.72 + 1.9;
+
+  const shoreRadius = (ang: number) =>
+    1.0 +
+    0.11 * Math.sin(ang * 2 + p1) +
+    0.08 * Math.cos(ang * 3 + p2) +
+    0.05 * Math.sin(ang * 5 + p3);
+
+  const setPx = (x: number, y: number, rgb: readonly [number, number, number], a = 255) => {
+    if (x < 0 || x >= cw || y < 0 || y >= ch) return;
+    const i = (y * cw + x) * 4;
+    d[i] = rgb[0];
+    d[i + 1] = rgb[1];
+    d[i + 2] = rgb[2];
+    d[i + 3] = a;
+  };
+
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const dx = (x - cx) / halfW;
+      const dy = (y - cy) / halfH;
+      const ang = Math.atan2(dy, dx);
+      const norm = Math.sqrt(dx * dx + dy * dy) / shoreRadius(ang);
+
+      if (norm > 1.16) continue;
+      if (norm > 1.07) {
+        // Outer damp dark turf shadow rim
+        setPx(x, y, theme.bankOuter, 175);
+      } else if (norm > 0.96) {
+        // Earthy/mossy shoreline lip
+        setPx(x, y, theme.bankLip, 255);
+      } else {
+        // Recessed vertical inner bank wall along the top/north shoreline
+        const dyWater = (y - cy - 2.6) / (halfH * 0.96);
+        const angW = Math.atan2(dyWater, dx);
+        const waterNorm = Math.sqrt(dx * dx + dyWater * dyWater) / shoreRadius(angW);
+        if (waterNorm > 0.94 && y < cy + halfH * 0.25) {
+          setPx(x, y, (x + y) % 5 === 0 ? theme.wallMid : theme.wallDark, 255);
+        } else if (norm > 0.89) {
+          // Pale shoreline foam rim
+          setPx(x, y, theme.foam, 255);
+        } else {
+          // 3 calm Bayer-dithered pixel-art depth bands
+          const bayer = POND_BAYER_4X4[(y & 3) * 4 + (x & 3)] - 0.5;
+          const depth = waterNorm + bayer * 0.14;
+          if (depth < 0.45) {
+            setPx(x, y, theme.deep, 255);
+          } else if (depth < 0.72) {
+            setPx(x, y, theme.mid, 255);
+          } else {
+            setPx(x, y, theme.shallow, 255);
+          }
+        }
+      }
+    }
+  }
+  g.putImageData(imgData, 0, 0);
+
+  // Baked pixel-art details
+  if (biome === 'woodland' || biome === 'fen') {
+    const pads = 2 + (v % 2);
+    for (let i = 0; i < pads; i++) {
+      const a = v * 1.4 + i * 2.2 + 0.4;
+      const px = Math.round(cx + Math.cos(a) * halfW * 0.48);
+      const py = Math.round(cy + Math.sin(a) * halfH * 0.46 + 1);
+      g.fillStyle = '#244a32';
+      g.fillRect(px - 2, py + 1, 5, 2);
+      g.fillStyle = '#3f7648';
+      g.fillRect(px - 2, py - 1, 5, 3);
+      g.fillRect(px - 1, py - 2, 3, 1);
+      // Notch cutout
+      g.fillStyle = '#264c59';
+      g.fillRect(px + 2, py, 1, 1);
+      if (i === 0) {
+        // Tiny lotus blossom pixel
+        g.fillStyle = '#e8c4c8';
+        g.fillRect(px, py - 1, 2, 1);
+        g.fillStyle = '#f5e898';
+        g.fillRect(px, py - 1, 1, 1);
+      }
+    }
+    // Crisp shoreline reeds
+    for (let i = 0; i < 3; i++) {
+      const a = v * 0.8 + 2.4 + i * 0.35;
+      const rxp = Math.round(cx + Math.cos(a) * halfW * 0.98);
+      const ryp = Math.round(cy + Math.sin(a) * halfH * 0.98);
+      g.fillStyle = '#243d2a';
+      g.fillRect(rxp, ryp - 5, 1, 6);
+      g.fillStyle = '#537d4b';
+      g.fillRect(rxp, ryp - 5, 1, 2);
+    }
+  } else if (biome === 'ruins' || biome === 'highlands') {
+    for (let i = 0; i < 3; i++) {
+      const a = v * 1.3 + i * 2.0;
+      const sx = Math.round(cx + Math.cos(a) * halfW * 0.95);
+      const sy = Math.round(cy + Math.sin(a) * halfH * 0.95);
+      g.fillStyle = '#2c3434';
+      g.fillRect(sx - 2, sy, 5, 3);
+      g.fillStyle = '#626f6c';
+      g.fillRect(sx - 2, sy - 1, 4, 3);
+      g.fillStyle = '#85928e';
+      g.fillRect(sx - 2, sy - 1, 3, 1);
+    }
+  }
+
+  pondCanvasCache.set(key, c);
+  return c;
+}
+
 export function drawPond(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -105,116 +313,36 @@ export function drawPond(
 ): void {
   const rx = obs.radius * 1.12 * zoom;
   const ry = rx * GROUND_TILT;
+  const cached = getPixelPondCanvas(biome, obs.radius, obs.variant);
+
   ctx.save();
-
-  // Outer damp bank shadow
-  ctx.fillStyle = 'rgba(12, 18, 16, 0.34)';
-  ctx.beginPath();
-  ctx.ellipse(sx + 1.5 * zoom, sy + 2.5 * zoom, rx * 1.16, ry * 1.19, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Organic earthy/mossy shore rim
-  ctx.fillStyle = palette.pondRim;
-  ctx.beginPath();
-  ctx.ellipse(sx, sy, rx * 1.1, ry * 1.13, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Recessed inner dark bank lip for 2.5D depth
-  ctx.fillStyle = 'rgba(10, 18, 20, 0.48)';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 1 * zoom, rx * 1.02, ry * 1.04, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Water body with deep-center-to-shallow-edge radial gradient
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.scale(1, ry / Math.max(1, rx));
-  const waterGrad = ctx.createRadialGradient(-rx * 0.12, -rx * 0.1, rx * 0.08, 0, 0, rx);
-  waterGrad.addColorStop(0, 'rgba(14, 34, 42, 0.36)');
-  waterGrad.addColorStop(0.65, palette.pond);
-  waterGrad.addColorStop(1, palette.pond);
-  ctx.fillStyle = palette.pond;
-  ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = waterGrad;
-  ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Soft upper-left sky/surface reflection highlight arc
-  ctx.strokeStyle = 'rgba(210, 238, 252, 0.28)';
-  ctx.lineWidth = Math.max(1.5, 2.4 * zoom);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy, rx * 0.72, ry * 0.68, 0, Math.PI * 1.08, Math.PI * 1.62);
-  ctx.stroke();
-
-  // 2 staggered animated water ripple ellipses
-  for (let i = 0; i < 2; i++) {
-    const ripple = 0.25 + ((time * 0.32 + obs.variant * 0.31 + i * 0.45) % 0.7);
-    ctx.strokeStyle = `rgba(195, 232, 255, ${(1 - ripple) * 0.32})`;
-    ctx.lineWidth = Math.max(1, 1.6 * zoom);
+  if (cached) {
+    const drawW = rx * 2.38;
+    const drawH = drawW * (cached.height / cached.width);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(cached, Math.round(sx - drawW * 0.5), Math.round(sy - drawH * 0.5), Math.round(drawW), Math.round(drawH));
+  } else {
+    ctx.fillStyle = palette.pondRim;
     ctx.beginPath();
-    ctx.ellipse(sx, sy, rx * ripple, ry * ripple, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.ellipse(sx, sy, rx * 1.08, ry * 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.pond;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // Deterministic biome shore micro-details
-  const v = Math.abs(obs.variant);
-  if (biome === 'woodland' || biome === 'fen') {
-    const padCount = 2 + (v % 2);
-    for (let i = 0; i < padCount; i++) {
-      const a = v * 1.7 + i * 2.1 + 0.5;
-      const px = sx + Math.cos(a) * rx * 0.56;
-      const py = sy + Math.sin(a) * ry * 0.54;
-      const pr = Math.max(3, (4.8 + (i % 2) * 1.6) * zoom);
-      ctx.fillStyle = '#3a6e44';
-      ctx.beginPath();
-      ctx.ellipse(px, py, pr, pr * GROUND_TILT, a, 0.35, Math.PI * 2 - 0.15);
-      ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#5a9458';
-      ctx.beginPath();
-      ctx.arc(px - pr * 0.25, py - pr * 0.18, pr * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Tiny shoreline reeds
-    for (let i = 0; i < 3; i++) {
-      const a = v * 0.9 + 2.3 + i * 0.45;
-      const rxp = sx + Math.cos(a) * rx * 1.04;
-      const ryp = sy + Math.sin(a) * ry * 1.04;
-      ctx.fillStyle = '#2d4e34';
-      ctx.fillRect(rxp - 1 * zoom, ryp - 9 * zoom, 2 * zoom, 9 * zoom);
-      ctx.fillStyle = '#5e8c54';
-      ctx.fillRect(rxp - 1 * zoom, ryp - 9 * zoom, 2 * zoom, 3 * zoom);
-    }
-  } else if (biome === 'ruins' || biome === 'highlands') {
-    for (let i = 0; i < 3; i++) {
-      const a = v * 1.3 + i * 1.9;
-      const stx = sx + Math.cos(a) * rx * 1.03;
-      const sty = sy + Math.sin(a) * ry * 1.03;
-      ctx.fillStyle = palette.rockSide;
-      ctx.beginPath();
-      ctx.ellipse(stx, sty, 5.5 * zoom, 3.8 * zoom, a, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = palette.rockTop;
-      ctx.beginPath();
-      ctx.ellipse(stx - 1 * zoom, sty - 1 * zoom, 2.8 * zoom, 1.8 * zoom, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (biome === 'ashen') {
-    for (let i = 0; i < 3; i++) {
-      const phase = (time * 0.7 + v * 0.4 + i * 0.33) % 1;
-      const ax = sx + Math.cos(v + i * 2.1) * rx * 0.45;
-      const ay = sy - phase * 10 * zoom;
-      ctx.fillStyle = `rgba(220, 198, 178, ${(1 - phase) * 0.25})`;
-      ctx.beginPath();
-      ctx.arc(ax, ay, (2 + phase * 3) * zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  // Crisp pixel-stepped animated water shimmer bars (no smooth vector circles)
+  const pxUnit = Math.max(1.5, Math.round(2.2 * zoom));
+  for (let i = 0; i < 3; i++) {
+    const phase = (time * 0.55 + obs.variant * 0.37 + i * 0.33) % 1;
+    const alpha = Math.sin(phase * Math.PI) * 0.42;
+    if (alpha < 0.05) continue;
+    const ox = (i - 1) * rx * 0.34 + Math.sin(time * 0.9 + i * 2) * 3 * zoom;
+    const oy = (i === 1 ? -0.18 : 0.14) * ry;
+    const bw = (i === 1 ? 5 : 3.5) * pxUnit;
+    ctx.fillStyle = `rgba(182, 224, 232, ${alpha.toFixed(3)})`;
+    ctx.fillRect(Math.round(sx + ox - bw * 0.5), Math.round(sy + oy), Math.round(bw), Math.round(pxUnit));
   }
 
   ctx.restore();
@@ -338,19 +466,27 @@ export function drawCampStructure25D(
   ctx.save();
   if (st.kind === 'campfire') {
     const r = st.radius * zoom;
-    // Camp HP ground arc
+    // Camp HP ground arc (subtle thin ring at full HP so Day camp feels warm & uncluttered)
     const hpRatio = Math.max(0, camp.hp / camp.maxHp);
     const ringR = (camp.radius + 26) * zoom;
-    ctx.strokeStyle = 'rgba(15, 20, 28, 0.55)';
-    ctx.lineWidth = Math.max(3, 5 * zoom);
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    if (hpRatio < 0.999) {
+      ctx.strokeStyle = 'rgba(15, 20, 28, 0.55)';
+      ctx.lineWidth = Math.max(2.5, 4.5 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.strokeStyle = hpRatio > 0.5 ? '#6ee787' : hpRatio > 0.25 ? '#ffd166' : '#ff6b6b';
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, -Math.PI * 0.5, -Math.PI * 0.5 + hpRatio * Math.PI * 2);
-    ctx.stroke();
+      ctx.strokeStyle = hpRatio > 0.5 ? '#6ee787' : hpRatio > 0.25 ? '#ffd166' : '#ff6b6b';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, -Math.PI * 0.5, -Math.PI * 0.5 + hpRatio * Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(255, 224, 150, 0.16)';
+      ctx.lineWidth = Math.max(1, 1.5 * zoom);
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (camp.shield > 0) {
       const shRatio = Math.min(1, camp.shield / Math.max(1, Math.max(60, camp.upgrades.palisade * 35)));
@@ -375,33 +511,39 @@ export function drawCampStructure25D(
       ctx.restore();
     }
 
-    // Stone ring
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#949ea8' : i % 2 === 0 ? '#7d858c' : '#5e656b';
-      ctx.beginPath();
-      ctx.ellipse(
-        sx + Math.cos(a) * r * 0.95,
-        sy + Math.sin(a) * r * 0.95 * GROUND_TILT,
-        7 * zoom,
-        5 * zoom,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+    // Warm ground light pool beneath campfire
+    const glow = getLanternGlowCanvas();
+    if (glow) {
+      const gw = (94 + camp.upgrades.hearth * 14) * zoom;
+      const gh = gw * GROUND_TILT;
+      ctx.save();
+      ctx.globalAlpha = 0.24 + Math.sin(time * 9) * 0.04;
+      ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
+      ctx.restore();
     }
 
-    // Logs (or custom campfire sprite base)
+    // Custom campfire sprite base (only draw procedural stone ring/logs when sprite is absent)
     const fireSpec = assets.resolveCampStructureSprite('campfire');
-    if (
-      assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false, {
-        animState: 'idle',
-        animTime: time
-      })
-    ) {
-      // Keep dynamic flame rising above custom campfire base
-    } else {
+    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false, {
+      animState: 'idle',
+      animTime: time
+    });
+    if (!drewFireBase) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#949ea8' : i % 2 === 0 ? '#7d858c' : '#5e656b';
+        ctx.beginPath();
+        ctx.ellipse(
+          sx + Math.cos(a) * r * 0.95,
+          sy + Math.sin(a) * r * 0.95 * GROUND_TILT,
+          7 * zoom,
+          5 * zoom,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
       ctx.strokeStyle = '#5c391e';
       ctx.lineWidth = Math.max(3, 6 * zoom);
       ctx.beginPath();
@@ -412,24 +554,46 @@ export function drawCampStructure25D(
       ctx.stroke();
     }
 
-    // Flickering multi-layer flame rising in +z (grows brighter with Hearth level)
-    const hearthBonus = camp.upgrades.hearth * 5;
-    const flick = Math.sin(time * 13) * 4 * zoom;
-    const flick2 = Math.cos(time * 9) * 3 * zoom;
-    ctx.fillStyle = '#ff6d29';
-    ctx.beginPath();
-    ctx.moveTo(sx - (16 + camp.upgrades.hearth * 1.4) * zoom, sy);
-    ctx.quadraticCurveTo(sx - 10 * zoom, sy - (34 + hearthBonus * 0.6) * zoom + flick, sx + flick2 * 0.4, sy - (44 + hearthBonus) * zoom + flick);
-    ctx.quadraticCurveTo(sx + 12 * zoom, sy - (30 + hearthBonus * 0.6) * zoom - flick, sx + (16 + camp.upgrades.hearth * 1.4) * zoom, sy);
-    ctx.closePath();
-    ctx.fill();
+    // Crisp animated pixel-art flame flickering at ~10fps cadence
+    const p = Math.max(2, Math.round((2.6 + camp.upgrades.hearth * 0.22) * zoom));
+    const frame = Math.floor(time * 10) % 4;
+    const fx = Math.round(sx);
+    const fy = Math.round(sy + 2 * zoom);
+    const sway = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+    const hAdd = frame === 2 ? 1 : 0;
 
-    ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#fff3a1' : '#ffd147';
-    ctx.beginPath();
-    ctx.moveTo(sx - 9 * zoom, sy - 2 * zoom);
-    ctx.quadraticCurveTo(sx, sy - (30 + hearthBonus * 0.65) * zoom - flick, sx + 9 * zoom, sy - 2 * zoom);
-    ctx.closePath();
-    ctx.fill();
+    // Outer deep orange-red flame silhouette
+    ctx.fillStyle = '#c93b18';
+    ctx.fillRect(fx - p * 4, fy - p * 3, p * 8, p * 3);
+    ctx.fillRect(fx - p * 3, fy - p * 6, p * 6, p * 3);
+    ctx.fillRect(fx - p * 2 + sway * p, fy - p * (8 + hAdd), p * 4, p * (2 + hAdd));
+    ctx.fillRect(fx - p + sway * p, fy - p * (10 + hAdd), p * 2, p * 2);
+
+    // Mid bright orange flame
+    ctx.fillStyle = '#f06e22';
+    ctx.fillRect(fx - p * 3, fy - p * 3, p * 6, p * 3);
+    ctx.fillRect(fx - p * 2, fy - p * 5, p * 4, p * 2);
+    ctx.fillRect(fx - p + sway * p, fy - p * (7 + hAdd), p * 2, p * (2 + hAdd));
+
+    // Inner golden yellow flame
+    ctx.fillStyle = '#ffc93c';
+    ctx.fillRect(fx - p * 2, fy - p * 2, p * 4, p * 2);
+    ctx.fillRect(fx - p, fy - p * 4, p * 2, p * 2);
+
+    // Hot white-yellow core
+    ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#ffffff' : '#fff6b0';
+    ctx.fillRect(fx - p, fy - p * 2, p * 2, p * 2);
+
+    // 3 rising 1-pixel warm ember sparks
+    for (let s = 0; s < 3; s++) {
+      const sp = (time * 0.9 + s * 0.37) % 1;
+      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 2.1) * p * 3.5);
+      const ey = Math.round(fy - p * 6 - sp * p * 11);
+      ctx.fillStyle = sp > 0.65 ? '#f06e22' : '#ffd866';
+      ctx.globalAlpha = 1 - sp;
+      ctx.fillRect(ex, ey, Math.max(2, Math.round(p * 0.7)), Math.max(2, Math.round(p * 0.7)));
+    }
+    ctx.globalAlpha = 1;
   } else if (st.kind === 'tent') {
     if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 4 * zoom, 66 * zoom, false)) {
       ctx.restore();

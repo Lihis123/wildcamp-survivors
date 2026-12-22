@@ -615,4 +615,41 @@ describe('AssetGen pipeline preparation', () => {
       globalThis.Image = prevImage;
     }
   });
+
+  it('appends assetRevision query param when loading images for cache-busting', () => {
+    const prevImage = globalThis.Image;
+    const requestedSrcs: string[] = [];
+
+    class RecordingImage {
+      decoding = '';
+      onerror: (() => void) | null = null;
+      complete = false;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      private _src = '';
+      get src() {
+        return this._src;
+      }
+      set src(val: string) {
+        this._src = val;
+        requestedSrcs.push(val);
+      }
+    }
+
+    globalThis.Image = RecordingImage as unknown as typeof Image;
+    try {
+      const assets = new AssetManager();
+      assets.applyManifest({ version: 1, assetRevision: 2 });
+      assets.getImage('./assets/textures/woodland_ground.png');
+      assets.getImage('./assets/textures/woodland_outer.png?foo=1');
+      assets.getImage('data:image/png;base64,AAAA');
+      expect(requestedSrcs).toEqual([
+        './assets/textures/woodland_ground.png?v=2',
+        './assets/textures/woodland_outer.png?foo=1&v=2',
+        'data:image/png;base64,AAAA'
+      ]);
+    } finally {
+      globalThis.Image = prevImage;
+    }
+  });
 });

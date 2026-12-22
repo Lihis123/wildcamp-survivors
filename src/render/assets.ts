@@ -71,6 +71,7 @@ export interface AudioAssetManifest {
 
 export interface AssetManifest {
   version: number;
+  assetRevision?: number | string;
   sprites?: {
     trainers?: Record<string, SpriteAssetSpec>;
     companions?: Record<string, SpriteAssetSpec>;
@@ -334,6 +335,7 @@ export class AssetManager {
   applyManifest(manifest: AssetManifest): void {
     this.manifest = {
       version: typeof manifest.version === 'number' ? manifest.version : 1,
+      assetRevision: manifest.assetRevision,
       sprites: manifest.sprites ?? {},
       textures: manifest.textures ?? {},
       icons: manifest.icons ?? {},
@@ -373,7 +375,13 @@ export class AssetManager {
       img.onerror = () => {
         this.failed.add(key);
       };
-      img.src = key;
+      const rev = this.manifest.assetRevision;
+      if (rev !== undefined && !key.startsWith('data:')) {
+        const sep = key.includes('?') ? '&' : '?';
+        img.src = `${key}${sep}v=${encodeURIComponent(String(rev))}`;
+      } else {
+        img.src = key;
+      }
       this.images.set(key, img);
       return null;
     }
