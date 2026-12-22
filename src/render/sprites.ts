@@ -195,7 +195,7 @@ const POND_THEMES: Record<string, PondTheme> = {
 function getPixelPondCanvas(biome: BiomeId, radius: number, variant: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const rBucket = Math.max(18, Math.round(radius / 4) * 4);
-  const v = ((Math.floor(variant) % 6) + 6) % 6;
+  const v = ((Math.floor(variant) % 8) + 8) % 8;
   const key = `${biome}:${rBucket}:${v}`;
   const cached = pondCanvasCache.get(key);
   if (cached) return cached;
@@ -342,7 +342,8 @@ export function drawPond(
 ): void {
   const rx = obs.radius * 1.12 * zoom;
   const ry = rx * GROUND_TILT;
-  const cached = getPixelPondCanvas(biome, obs.radius, obs.variant);
+  const shapeSeed = (Math.abs(Math.round(obs.x * 7 + obs.y * 13)) + obs.variant) % 8;
+  const cached = getPixelPondCanvas(biome, obs.radius, shapeSeed);
 
   ctx.save();
   if (cached) {
@@ -388,9 +389,10 @@ export function drawObstacle25D(
   biomeId?: BiomeId,
   assets: AssetManager = assetManager
 ): void {
-  const obsSpec = assets.resolveObstacleSprite(biomeId, obs.kind);
+  const obsSpec = assets.resolveObstacleSprite(biomeId, obs.kind, obs.variant);
+  const scaleVar = 0.94 + (((obs.variant % 3) + 3) % 3) * 0.06;
   if (
-    assets.drawSprite25D(ctx, obsSpec, sx, sy, obs.height * zoom * 1.12, obs.variant % 2 === 1, {
+    assets.drawSprite25D(ctx, obsSpec, sx, sy, obs.height * zoom * 1.14 * scaleVar, obs.variant % 2 === 1, {
       alpha
     })
   ) {
@@ -556,17 +558,17 @@ export function drawCampStructure25D(
     // Warm ground light pool beneath campfire
     const glow = getLanternGlowCanvas();
     if (glow) {
-      const gw = (135 + camp.upgrades.hearth * 18) * zoom;
+      const gw = (175 + camp.upgrades.hearth * 22) * zoom;
       const gh = gw * GROUND_TILT;
       ctx.save();
-      ctx.globalAlpha = 0.28 + Math.sin(time * 9) * 0.04;
+      ctx.globalAlpha = 0.36 + Math.sin(time * 9) * 0.05;
       ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
       ctx.restore();
     }
 
     // Custom campfire sprite base (only draw procedural stone ring/logs when sprite is absent)
     const fireSpec = assets.resolveCampStructureSprite('campfire');
-    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 52 * zoom, false, {
+    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 8 * zoom, 58 * zoom, false, {
       animState: 'idle',
       animTime: time
     });
@@ -596,48 +598,54 @@ export function drawCampStructure25D(
       ctx.stroke();
     }
 
-    // Crisp animated pixel-art flame flickering at ~10fps cadence
-    const p = Math.max(2, Math.round((3.0 + camp.upgrades.hearth * 0.25) * zoom));
+    // Crisp animated 5-color pixel-art flame flickering at ~10fps cadence
+    const p = Math.max(2, Math.round((3.4 + camp.upgrades.hearth * 0.28) * zoom));
     const frame = Math.floor(time * 10) % 4;
     const fx = Math.round(sx);
-    const fy = Math.round(sy + 2 * zoom);
+    const fy = Math.round(sy + 1 * zoom);
     const sway = frame === 1 ? -1 : frame === 3 ? 1 : 0;
-    const hAdd = frame === 2 ? 1 : 0;
+    const hAdd = frame === 2 ? 2 : frame === 1 ? 1 : 0;
 
-    // Outer deep orange-red flame silhouette
-    ctx.fillStyle = '#c93b18';
-    ctx.fillRect(fx - p * 4, fy - p * 3, p * 8, p * 3);
+    // Deep crimson outer base silhouette
+    ctx.fillStyle = '#9e2614';
+    ctx.fillRect(fx - p * 4, fy - p * 2, p * 8, p * 2);
+    ctx.fillRect(fx - p * 3, fy - p * 5, p * 6, p * 3);
+
+    // Outer rich orange-red tongues
+    ctx.fillStyle = '#d44818';
+    ctx.fillRect(fx - p * 4, fy - p * 3, p * 8, p * 2);
     ctx.fillRect(fx - p * 3, fy - p * 6, p * 6, p * 3);
     ctx.fillRect(fx - p * 2 + sway * p, fy - p * (8 + hAdd), p * 4, p * (2 + hAdd));
     ctx.fillRect(fx - p + sway * p, fy - p * (10 + hAdd), p * 2, p * 2);
 
-    // Mid bright orange flame
-    ctx.fillStyle = '#f06e22';
+    // Mid bright amber-orange flame
+    ctx.fillStyle = '#f57c22';
     ctx.fillRect(fx - p * 3, fy - p * 3, p * 6, p * 3);
     ctx.fillRect(fx - p * 2, fy - p * 5, p * 4, p * 2);
-    ctx.fillRect(fx - p + sway * p, fy - p * (7 + hAdd), p * 2, p * (2 + hAdd));
+    ctx.fillRect(fx - p + sway * p, fy - p * (8 + hAdd), p * 2, p * (3 + hAdd));
 
     // Inner golden yellow flame
     ctx.fillStyle = '#ffc93c';
     ctx.fillRect(fx - p * 2, fy - p * 2, p * 4, p * 2);
-    ctx.fillRect(fx - p, fy - p * 4, p * 2, p * 2);
+    ctx.fillRect(fx - p, fy - p * 5, p * 2, p * 3);
 
     // Hot white-yellow core
-    ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#ffffff' : '#fff6b0';
+    ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#ffffff' : '#fff6b8';
     ctx.fillRect(fx - p, fy - p * 2, p * 2, p * 2);
 
-    // 4 rising 1-pixel warm ember sparks
-    for (let s = 0; s < 4; s++) {
-      const sp = (time * 0.85 + s * 0.27) % 1;
-      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 2.1) * p * 3.8);
-      const ey = Math.round(fy - p * 6 - sp * p * 12);
-      ctx.fillStyle = sp > 0.65 ? '#f06e22' : '#ffd866';
+    // 6 rising pixel warm ember sparks
+    for (let s = 0; s < 6; s++) {
+      const sp = (time * (0.72 + (s % 2) * 0.24) + s * 0.17) % 1;
+      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 1.9) * p * 4.4);
+      const ey = Math.round(fy - p * 6 - sp * p * 14);
+      ctx.fillStyle = sp > 0.68 ? '#f06e22' : sp > 0.35 ? '#ffc93c' : '#fff0a8';
       ctx.globalAlpha = 1 - sp;
-      ctx.fillRect(ex, ey, Math.max(2, Math.round(p * 0.7)), Math.max(2, Math.round(p * 0.7)));
+      const sz = Math.max(2, Math.round(p * 0.65));
+      ctx.fillRect(ex, ey, sz, sz);
     }
     ctx.globalAlpha = 1;
   } else if (st.kind === 'tent') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 4 * zoom, 84 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 6 * zoom, 92 * zoom, false)) {
       ctx.restore();
       return;
     }
@@ -672,7 +680,7 @@ export function drawCampStructure25D(
     ctx.closePath();
     ctx.fill();
   } else if (st.kind === 'crates') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('crates'), sx, sy, 52 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('crates'), sx, sy, 58 * zoom, false)) {
       ctx.restore();
       return;
     }
@@ -696,7 +704,7 @@ export function drawCampStructure25D(
     ctx.strokeRect(sx + 8 * zoom, sy - s2, s2, s2);
   } else if (st.kind === 'banner') {
     if (
-      assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('banner'), sx, sy, 92 * zoom, false, {
+      assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('banner'), sx, sy, 94 * zoom, false, {
         rotation: Math.sin(time * 2.6) * 0.03
       })
     ) {
@@ -725,19 +733,19 @@ export function drawCampStructure25D(
   } else if (st.kind === 'lantern') {
     const glow = getLanternGlowCanvas();
     if (glow) {
-      const gw = 58 * zoom;
+      const gw = 76 * zoom;
       const gh = gw * GROUND_TILT;
       ctx.save();
-      ctx.globalAlpha = 0.22;
+      ctx.globalAlpha = 0.30;
       ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
       ctx.restore();
     }
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('lantern'), sx, sy, 62 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('lantern'), sx, sy, 64 * zoom, false)) {
       if (glow) {
         const pulse = 1 + Math.sin(time * 6 + st.x) * 0.08;
-        const r = 24 * pulse * zoom;
-        ctx.globalAlpha = 0.34;
-        ctx.drawImage(glow, sx + 8 * zoom - r, sy - 40 * zoom - r, r * 2, r * 2);
+        const r = 28 * pulse * zoom;
+        ctx.globalAlpha = 0.42;
+        ctx.drawImage(glow, sx + 4 * zoom - r, sy - 38 * zoom - r, r * 2, r * 2);
       }
       ctx.restore();
       return;
@@ -815,7 +823,7 @@ export function drawCampStructure25D(
       ctx.fillRect(sx - span * 0.54, sy - postH * 0.24, span * 1.08, 5 * zoom);
     }
   } else if (st.kind === 'watchtower') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, 102 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, 104 * zoom, false)) {
       // Flickering pixel-art brazier flame atop watchtower bowl
       const tp = Math.max(2, Math.round(2.5 * zoom));
       const flick = Math.floor(time * 10 + st.x) % 3;
@@ -897,7 +905,7 @@ export function drawCampStructure25D(
     ctx.arc(sx, deckY - 15 * zoom, 4 * zoom, 0, Math.PI * 2);
     ctx.fill();
   } else if (st.kind === 'totem') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('totem'), sx, sy, 84 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('totem'), sx, sy, 88 * zoom, false)) {
       // Floating elemental rune glow motes around the spirit monolith
       const glowCols = ['#58d6c8', '#ffc93c', '#a8fff2'];
       for (let m = 0; m < 3; m++) {
@@ -1008,12 +1016,26 @@ export function drawShrine25D(
   const ringR = (shrine.radius + 16) * zoom;
   ctx.save();
 
-  // Capture ring on ground
-  ctx.strokeStyle = shrine.captured ? meta.light : 'rgba(255,255,255,0.28)';
-  ctx.lineWidth = Math.max(2, 3 * zoom);
+  // Soft elemental ground aura
+  const glow = getLanternGlowCanvas();
+  if (glow && !shrine.captured) {
+    const gr = ringR * 1.15;
+    ctx.save();
+    ctx.globalAlpha = 0.16 + Math.sin(time * 2.8 + shrine.x) * 0.05;
+    ctx.drawImage(glow, sx - gr, sy - gr * GROUND_TILT, gr * 2, gr * 2 * GROUND_TILT);
+    ctx.restore();
+  }
+
+  // Stylized dashed mystic rune capture ring on ground
+  ctx.save();
+  ctx.strokeStyle = shrine.captured ? meta.light : meta.color;
+  ctx.globalAlpha = shrine.captured ? 0.55 : 0.42 + Math.sin(time * 2.6 + shrine.y) * 0.12;
+  ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+  ctx.setLineDash([6 * zoom, 5 * zoom]);
   ctx.beginPath();
   ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
 
   if (shrine.progress > 0 && !shrine.captured) {
     ctx.strokeStyle = meta.light;
@@ -1029,11 +1051,18 @@ export function drawShrine25D(
       assets.resolveShrineSprite(shrine.element),
       sx,
       sy,
-      68 * zoom,
+      70 * zoom,
       false,
       { alpha: shrine.captured ? 0.65 : 1, animState: 'idle', animTime: time }
     )
   ) {
+    if (!shrine.captured && glow) {
+      const cr = (22 + Math.sin(time * 4.2 + shrine.x) * 3) * zoom;
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(glow, sx - cr, sy - 52 * zoom - cr, cr * 2, cr * 2);
+      ctx.restore();
+    }
     ctx.restore();
     return;
   }
@@ -1127,19 +1156,55 @@ export function drawPortal(
   time: number,
   colorBlindGlyphs = false
 ): void {
-  const rx = 38 * zoom;
+  const rx = 40 * zoom;
   const ry = rx * GROUND_TILT;
   const mainEl = portal.elements[0] ?? 'neutral';
-  const color = getElementMeta(mainEl).color;
+  const meta = getElementMeta(mainEl);
+  const color = meta.color;
   ctx.save();
-  ctx.fillStyle = portal.active ? 'rgba(20, 12, 28, 0.85)' : 'rgba(20, 18, 28, 0.45)';
+  const pulse = 1 + Math.sin(time * 5 + portal.x) * (portal.active ? 0.12 : 0.04);
+
+  // Outer energy glow halo
+  const glow = getLanternGlowCanvas();
+  if (glow && portal.active) {
+    const gr = rx * 1.45 * pulse;
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    ctx.drawImage(glow, sx - gr, sy - gr * GROUND_TILT, gr * 2, gr * 2 * GROUND_TILT);
+    ctx.restore();
+  }
+
+  // Deep swirling vortex layers
+  ctx.fillStyle = portal.active ? 'rgba(14, 8, 26, 0.92)' : 'rgba(18, 16, 26, 0.45)';
   ctx.beginPath();
   ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const pulse = 1 + Math.sin(time * 5 + portal.x) * (portal.active ? 0.14 : 0.04);
+  if (portal.active) {
+    ctx.save();
+    ctx.strokeStyle = meta.light;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
+    ctx.setLineDash([7 * zoom, 5 * zoom]);
+    ctx.lineDashOffset = -time * 24 * zoom;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rx * 0.68, ry * 0.68, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Orbiting pixel rune motes
+    const moteSz = Math.max(2, Math.round(3 * zoom));
+    for (let m = 0; m < 4; m++) {
+      const a = time * 2.4 + (m * Math.PI) / 2;
+      const mx = Math.round(sx + Math.cos(a) * rx * 0.96);
+      const my = Math.round(sy + Math.sin(a) * ry * 0.96);
+      ctx.fillStyle = m % 2 === 0 ? meta.light : color;
+      ctx.fillRect(mx - moteSz * 0.5, my - moteSz * 0.5, moteSz, moteSz);
+    }
+  }
+
   ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(2, (portal.active ? 4.5 : 2.5) * zoom);
+  ctx.lineWidth = Math.max(2, (portal.active ? 4.2 : 2.5) * zoom);
   ctx.beginPath();
   ctx.ellipse(sx, sy, rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
   ctx.stroke();

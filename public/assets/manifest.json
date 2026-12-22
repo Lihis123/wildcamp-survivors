@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "assetRevision": 4,
+  "assetRevision": 5,
   "sprites": {
     "trainers": {
       "ranger": {
@@ -229,12 +229,56 @@
         "src": "./assets/sprites/obstacles/tree.png",
         "pixelArt": true
       },
+      "woodland_tree_0": {
+        "src": "./assets/sprites/obstacles/woodland_tree_0.png",
+        "pixelArt": true
+      },
+      "woodland_tree_1": {
+        "src": "./assets/sprites/obstacles/woodland_tree_1.png",
+        "pixelArt": true
+      },
       "fen_tree": {
         "src": "./assets/sprites/obstacles/fen_tree.png",
         "pixelArt": true
       },
+      "fen_tree_1": {
+        "src": "./assets/sprites/obstacles/fen_tree_1.png",
+        "pixelArt": true
+      },
+      "ashen_tree_0": {
+        "src": "./assets/sprites/obstacles/ashen_tree_0.png",
+        "pixelArt": true
+      },
+      "ashen_tree_1": {
+        "src": "./assets/sprites/obstacles/ashen_tree_1.png",
+        "pixelArt": true
+      },
+      "highlands_tree_0": {
+        "src": "./assets/sprites/obstacles/highlands_tree_0.png",
+        "pixelArt": true
+      },
+      "highlands_tree_1": {
+        "src": "./assets/sprites/obstacles/highlands_tree_1.png",
+        "pixelArt": true
+      },
+      "ruins_tree": {
+        "src": "./assets/sprites/obstacles/woodland_tree_1.png",
+        "pixelArt": true
+      },
       "rock": {
         "src": "./assets/sprites/obstacles/rock.png",
+        "pixelArt": true
+      },
+      "rock_1": {
+        "src": "./assets/sprites/obstacles/rock_1.png",
+        "pixelArt": true
+      },
+      "fen_rock_0": {
+        "src": "./assets/sprites/obstacles/fen_rock_0.png",
+        "pixelArt": true
+      },
+      "ashen_rock_0": {
+        "src": "./assets/sprites/obstacles/ashen_rock_0.png",
         "pixelArt": true
       },
       "pillar": {
@@ -243,6 +287,74 @@
       },
       "ruin_wall": {
         "src": "./assets/sprites/obstacles/ruin_wall.png",
+        "pixelArt": true
+      }
+    },
+    "campProps": {
+      "bench": {
+        "src": "./assets/sprites/camp/prop_bench.png",
+        "pixelArt": true
+      },
+      "woodpile": {
+        "src": "./assets/sprites/camp/prop_woodpile.png",
+        "pixelArt": true
+      },
+      "barrel": {
+        "src": "./assets/sprites/camp/prop_barrel.png",
+        "pixelArt": true
+      },
+      "bedroll": {
+        "src": "./assets/sprites/camp/prop_bedroll.png",
+        "pixelArt": true
+      }
+    },
+    "scenic": {
+      "fern": {
+        "src": "./assets/sprites/scenic/fern.png",
+        "pixelArt": true
+      },
+      "wildflowers": {
+        "src": "./assets/sprites/scenic/wildflowers.png",
+        "pixelArt": true
+      },
+      "log": {
+        "src": "./assets/sprites/scenic/log.png",
+        "pixelArt": true
+      },
+      "stump": {
+        "src": "./assets/sprites/scenic/stump.png",
+        "pixelArt": true
+      },
+      "mushrooms": {
+        "src": "./assets/sprites/scenic/mushrooms.png",
+        "pixelArt": true
+      },
+      "cattails": {
+        "src": "./assets/sprites/scenic/cattails.png",
+        "pixelArt": true
+      },
+      "bog_shrooms": {
+        "src": "./assets/sprites/scenic/bog_shrooms.png",
+        "pixelArt": true
+      },
+      "obsidian": {
+        "src": "./assets/sprites/scenic/obsidian.png",
+        "pixelArt": true
+      },
+      "cinder": {
+        "src": "./assets/sprites/scenic/cinder.png",
+        "pixelArt": true
+      },
+      "heather": {
+        "src": "./assets/sprites/scenic/heather.png",
+        "pixelArt": true
+      },
+      "cairn": {
+        "src": "./assets/sprites/scenic/cairn.png",
+        "pixelArt": true
+      },
+      "ruin_stump": {
+        "src": "./assets/sprites/scenic/ruin_stump.png",
         "pixelArt": true
       }
     },

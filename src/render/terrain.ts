@@ -67,13 +67,13 @@ interface BiomeRoadColors {
 
 const BIOME_ROAD_COLORS: Record<string, BiomeRoadColors> = {
   woodland: {
-    lip: [34, 48, 30],
-    edge: [88, 76, 52],
-    bedDark: [104, 86, 60],
-    bedMid: [122, 102, 70],
-    bedLight: [138, 116, 82],
-    center: [152, 130, 94],
-    hearthCore: [78, 60, 42],
+    lip: [32, 44, 26],
+    edge: [84, 68, 46],
+    bedDark: [98, 78, 54],
+    bedMid: [116, 94, 66],
+    bedLight: [132, 108, 76],
+    center: [146, 120, 86],
+    hearthCore: [68, 52, 36],
     patchLight: [76, 112, 66],
     patchDark: [36, 58, 38]
   },
@@ -89,15 +89,15 @@ const BIOME_ROAD_COLORS: Record<string, BiomeRoadColors> = {
     patchDark: [42, 34, 32]
   },
   fen: {
-    lip: [28, 42, 36],
-    edge: [74, 70, 52],
-    bedDark: [86, 78, 58],
-    bedMid: [100, 90, 68],
-    bedLight: [114, 104, 80],
-    center: [128, 118, 92],
-    hearthCore: [64, 54, 40],
-    patchLight: [68, 98, 78],
-    patchDark: [30, 48, 42]
+    lip: [20, 32, 26],
+    edge: [52, 56, 44],
+    bedDark: [60, 62, 48],
+    bedMid: [72, 72, 56],
+    bedLight: [84, 82, 64],
+    center: [96, 92, 72],
+    hearthCore: [46, 42, 32],
+    patchLight: [56, 84, 66],
+    patchDark: [26, 42, 36]
   },
   highlands: {
     lip: [40, 48, 42],
@@ -379,6 +379,7 @@ export class TerrainRenderer {
   private overlaySpanY = 1360 * GROUND_TILT;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   private beaconGlowCanvas: HTMLCanvasElement | null = null;
+  private mistCanvas: HTMLCanvasElement | null = null;
 
   private ensureOverlayCanvas(): {
     canvas: HTMLCanvasElement;
@@ -433,6 +434,28 @@ export class TerrainRenderer {
       this.beaconGlowCanvas = c;
     }
     return this.beaconGlowCanvas;
+  }
+
+  private ensureMistCanvas(): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    if (!this.mistCanvas) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 64;
+      const gCtx = c.getContext('2d');
+      if (gCtx) {
+        gCtx.translate(64, 32);
+        gCtx.scale(2, 1);
+        const grad = gCtx.createRadialGradient(0, 0, 4, 0, 0, 31);
+        grad.addColorStop(0, 'rgba(182, 224, 212, 0.9)');
+        grad.addColorStop(0.55, 'rgba(156, 204, 192, 0.42)');
+        grad.addColorStop(1, 'rgba(140, 190, 180, 0)');
+        gCtx.fillStyle = grad;
+        gCtx.fillRect(-32, -32, 64, 64);
+      }
+      this.mistCanvas = c;
+    }
+    return this.mistCanvas;
   }
 
   private bakeMapOverlay(
@@ -538,9 +561,12 @@ export class TerrainRenderer {
       }
     }
 
-    // Merge camp clearing plaza into the same distance field so roads flow directly into it
-    const plazaR = campSafeRadius * 0.82;
-    const plazaPad = plazaR + 48;
+    // Merge organic, noise-perturbed camp clearing plaza into the same distance field
+    const plazaBaseR = campSafeRadius * 0.76;
+    const plazaPad = plazaBaseR * 1.25 + 48;
+    const p1 = (seed * 0.017) % (Math.PI * 2);
+    const p2 = (seed * 0.031 + 1.1) % (Math.PI * 2);
+    const p3 = (seed * 0.053 + 2.4) % (Math.PI * 2);
     const cMinX = Math.max(0, Math.floor(toX(-plazaPad)));
     const cMaxX = Math.min(w - 1, Math.ceil(toX(plazaPad)));
     const cMinY = Math.max(0, Math.floor(toY(-plazaPad)));
@@ -551,8 +577,15 @@ export class TerrainRenderer {
       for (let px = cMinX; px <= cMaxX; px++) {
         const wx = toWX(px);
         const r = Math.hypot(wx, wy);
+        const ang = Math.atan2(wy, wx);
+        const lobe =
+          1 +
+          0.09 * Math.sin(ang * 2 + p1) +
+          0.06 * Math.cos(ang * 3 + p2) +
+          0.04 * Math.sin(ang * 5 + p3);
+        const localPlazaR = plazaBaseR * lobe;
         // Translate camp plaza into equivalent "road centerline distance"
-        const effD = r - plazaR + 24;
+        const effD = r - localPlazaR + 24;
         const k = rowOff + px;
         if (effD < distField[k]) distField[k] = effD;
       }
@@ -626,96 +659,40 @@ export class TerrainRenderer {
 
     ctx.putImageData(imgData, 0, 0);
 
-    // 3. Lived-in campsite floor details (flagstone hearth apron, benches, rug, firewood, chopping stump)
+    // 3. Soft warm campfire radiance & subtle weathered hearth stones (real props are Y-sorted in scenic.ts)
     const cx = Math.round(toX(0));
     const cy = Math.round(toY(0));
 
-    // Soft warm golden campfire floor radiance
+    // Warm golden campfire floor radiance
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, GROUND_TILT);
-    const hearthGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, 92);
-    hearthGlow.addColorStop(0, 'rgba(255, 198, 96, 0.24)');
-    hearthGlow.addColorStop(0.5, 'rgba(220, 148, 64, 0.10)');
+    const hearthGlow = ctx.createRadialGradient(0, 0, 10, 0, 0, 128);
+    hearthGlow.addColorStop(0, 'rgba(255, 194, 88, 0.28)');
+    hearthGlow.addColorStop(0.45, 'rgba(220, 148, 64, 0.12)');
     hearthGlow.addColorStop(1, 'rgba(220, 148, 64, 0)');
     ctx.fillStyle = hearthGlow;
     ctx.beginPath();
-    ctx.arc(0, 0, 92, 0, Math.PI * 2);
+    ctx.arc(0, 0, 128, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Circular weathered cobblestone hearth apron (r = 36..62)
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + 0.1;
-      const rr = 48 + (i % 2) * 7;
+    // Subtle irregular flat paving pebbles tucked loosely around the firepit
+    const pebbleAngles = [0.25, 1.05, 1.85, 2.75, 3.65, 4.45, 5.4];
+    for (let i = 0; i < pebbleAngles.length; i++) {
+      const a = pebbleAngles[i] + ((seed % 11) * 0.04);
+      const rr = 46 + ((i * 7 + seed) % 14);
       const stX = Math.round(toX(Math.cos(a) * rr));
       const stY = Math.round(toY(Math.sin(a) * rr));
-      const sw = 8 + (i % 3);
-      const sh = 5 + (i % 2);
-      ctx.fillStyle = 'rgba(20, 18, 14, 0.40)';
-      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY - 1, sw, sh);
-      ctx.fillStyle = i % 2 === 0 ? '#626864' : '#575d59';
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw, sh);
-      ctx.fillStyle = 'rgba(190, 196, 184, 0.25)';
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw - 1, 1);
+      const sw = 7 + (i % 3) * 2;
+      const sh = 4 + (i % 2);
+      ctx.fillStyle = 'rgba(20, 18, 14, 0.28)';
+      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY, sw, sh);
+      ctx.fillStyle = 'rgba(104, 106, 98, 0.36)';
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 1, sw, sh);
+      ctx.fillStyle = 'rgba(182, 186, 174, 0.18)';
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 1, sw - 2, 1);
     }
-
-    // Two cozy split-log sitting benches facing the campfire (SW & SE)
-    for (const side of [-1, 1]) {
-      const bx = Math.round(toX(side * 68));
-      const by = Math.round(toY(50));
-      ctx.fillStyle = 'rgba(16, 14, 12, 0.45)';
-      ctx.fillRect(bx - 12, by + 1, 26, 6);
-      ctx.fillStyle = '#3d281a';
-      ctx.fillRect(bx - 13, by - 3, 26, 6);
-      ctx.fillStyle = '#6c4930';
-      ctx.fillRect(bx - 12, by - 2, 24, 4);
-      ctx.fillStyle = '#8c6242';
-      ctx.fillRect(bx - 12, by - 2, 22, 2);
-      // End-grain face
-      ctx.fillStyle = '#b0865c';
-      ctx.fillRect(side < 0 ? bx + 10 : bx - 12, by - 2, 2, 4);
-    }
-
-    // Woven camp bedroll/rug & stacked firewood beside the tent (-104, -74)
-    const rugX = Math.round(toX(-88));
-    const rugY = Math.round(toY(-44));
-    ctx.fillStyle = 'rgba(24, 14, 12, 0.35)';
-    ctx.fillRect(rugX - 9, rugY - 3, 20, 9);
-    ctx.fillStyle = '#6e2c2a';
-    ctx.fillRect(rugX - 10, rugY - 4, 20, 8);
-    ctx.fillStyle = '#993e34';
-    ctx.fillRect(rugX - 8, rugY - 3, 16, 6);
-    ctx.fillStyle = '#d4a64a';
-    ctx.fillRect(rugX - 9, rugY - 3, 1, 6);
-    ctx.fillRect(rugX + 8, rugY - 3, 1, 6);
-
-    const fwX = Math.round(toX(-124));
-    const fwY = Math.round(toY(-40));
-    ctx.fillStyle = 'rgba(18, 14, 12, 0.42)';
-    ctx.fillRect(fwX - 6, fwY + 2, 13, 3);
-    ctx.fillStyle = '#4a3222';
-    ctx.fillRect(fwX - 6, fwY - 1, 12, 3);
-    ctx.fillStyle = '#694830';
-    ctx.fillRect(fwX - 5, fwY - 3, 10, 3);
-    ctx.fillStyle = '#a88058';
-    ctx.fillRect(fwX + 4, fwY - 3, 2, 2);
-    ctx.fillRect(fwX + 5, fwY - 1, 2, 2);
-
-    // Wood-chopping stump + woodchips beside crates (110, -62)
-    const cpX = Math.round(toX(92));
-    const cpY = Math.round(toY(-34));
-    ctx.fillStyle = 'rgba(18, 14, 12, 0.38)';
-    ctx.fillRect(cpX - 4, cpY + 2, 10, 3);
-    ctx.fillStyle = '#4d3322';
-    ctx.fillRect(cpX - 4, cpY - 3, 8, 6);
-    ctx.fillStyle = '#a88058';
-    ctx.fillRect(cpX - 4, cpY - 4, 8, 2);
-    // Woodchips
-    ctx.fillStyle = '#c49d72';
-    ctx.fillRect(cpX + 6, cpY + 1, 2, 1);
-    ctx.fillRect(cpX - 7, cpY + 2, 2, 1);
-    ctx.fillRect(cpX + 4, cpY + 3, 1, 1);
 
     // Asymmetric flat stepping stones at road entrances into camp
     const entryStoneCount = Math.min(5, Math.max(3, map.roads.length));
@@ -1020,19 +997,40 @@ export class TerrainRenderer {
       }
     }
 
-    // Subtle low drifting ground mist wisps in Fen and Ruins
+    // Soft layered drifting ground mist bands in Fen and Ruins
     if (biome === 'fen' || biome === 'ruins') {
-      for (let m = 0; m < 6; m++) {
-        const mw = 220 + (m % 3) * 90;
-        const mh = 34 + (m % 2) * 16;
-        const speed = 10 + (m % 3) * 4;
-        const mx = ((((m * 310 + t * speed - cam.x * 0.18) % (w + mw)) + (w + mw)) % (w + mw)) - mw * 0.5;
-        const my = ((m * 140 + 90 - cam.y * 0.12) % h + h) % h;
-        ctx.fillStyle = biome === 'fen' ? '#88c4b8' : '#9eb8a8';
-        ctx.globalAlpha = 0.055;
-        ctx.beginPath();
-        ctx.ellipse(mx, my, mw * 0.5, mh * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+      const mist = this.ensureMistCanvas();
+      for (let m = 0; m < 7; m++) {
+        const mw = 320 + (m % 3) * 140;
+        const mh = 96 + (m % 2) * 34;
+        const speed = 10 + (m % 3) * 5;
+        const mx = ((((m * 290 + t * speed - cam.x * 0.22) % (w + mw)) + (w + mw)) % (w + mw)) - mw * 0.5;
+        const my = ((m * 118 + 75 - cam.y * 0.14) % h + h) % h;
+        ctx.globalAlpha = biome === 'fen' ? 0.13 : 0.10;
+        if (mist) {
+          ctx.drawImage(mist, mx - mw * 0.5, my - mh * 0.5, mw, mh);
+        } else {
+          ctx.fillStyle = biome === 'fen' ? '#88c4b8' : '#9eb8a8';
+          ctx.beginPath();
+          ctx.ellipse(mx, my, mw * 0.5, mh * 0.35, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (biome === 'woodland' && !isDark) {
+      // Subtle warm sunlit canopy dapples during Woodland Day
+      const mist = this.ensureMistCanvas();
+      if (mist) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let m = 0; m < 4; m++) {
+          const mw = 260 + (m % 2) * 110;
+          const mh = 120 + (m % 2) * 40;
+          const mx = ((((m * 360 + Math.sin(t * 0.25 + m) * 40 - cam.x * 0.25) % (w + mw)) + (w + mw)) % (w + mw)) - mw * 0.5;
+          const my = ((m * 190 + 110 - cam.y * 0.18) % h + h) % h;
+          ctx.globalAlpha = 0.065;
+          ctx.drawImage(mist, mx - mw * 0.5, my - mh * 0.5, mw, mh);
+        }
+        ctx.restore();
       }
     }
     ctx.restore();

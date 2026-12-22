@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { generateDynamicMap } from '../../engine/mapGen';
 import type { BiomeId } from '../../engine/types';
 import {
+  buildCampDressingProps,
   buildCampPerimeterPalisade,
+  drawCampDressingProp25D,
   drawScenicProp25D,
   generateScenicProps
 } from '../scenic';
@@ -58,6 +60,17 @@ describe('Scenic flora and camp perimeter walls', () => {
         'woodland',
         false
       )
+    ).not.toThrow();
+  });
+
+  it('builds deterministic camp dressing props clear of roads and no-ops safely in headless Node', () => {
+    const map = generateDynamicMap(999, 1, undefined, ['woodland']);
+    const p1 = buildCampDressingProps(map.roads);
+    const p2 = buildCampDressingProps(map.roads);
+    expect(p1).toEqual(p2);
+    expect(p1.length).toBeGreaterThanOrEqual(2);
+    expect(() =>
+      drawCampDressingProp25D({} as CanvasRenderingContext2D, 0, 0, p1[0], 1)
     ).not.toThrow();
   });
 });

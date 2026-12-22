@@ -652,4 +652,46 @@ describe('AssetGen pipeline preparation', () => {
       globalThis.Image = prevImage;
     }
   });
+
+  it('resolves multi-variant obstacle sprites, scenic props, and camp props with fallbacks', () => {
+    const assets = new AssetManager();
+    assets.applyManifest({
+      version: 1,
+      sprites: {
+        obstacles: {
+          tree: './assets/tree_generic.png',
+          fen_tree: './assets/fen_tree_0.png',
+          fen_tree_1: './assets/fen_tree_1.png',
+          rock: './assets/rock_0.png',
+          rock_1: './assets/rock_1.png',
+          ashen_tree_0: './assets/ashen_tree_0.png',
+          ashen_tree_1: './assets/ashen_tree_1.png'
+        },
+        scenic: {
+          fern: './assets/scenic_fern.png',
+          fen_fern: './assets/scenic_fen_fern.png'
+        },
+        campProps: {
+          bench: './assets/prop_bench.png'
+        }
+      }
+    });
+
+    // Pairing unsuffixed variant 0 with _1 variant
+    expect(assets.resolveObstacleSprite('fen', 'tree', 0)).toBe('./assets/fen_tree_0.png');
+    expect(assets.resolveObstacleSprite('fen', 'tree', 1)).toBe('./assets/fen_tree_1.png');
+    expect(assets.resolveObstacleSprite('fen', 'tree', 2)).toBe('./assets/fen_tree_0.png');
+    // Generic rock pairing
+    expect(assets.resolveObstacleSprite('woodland', 'rock', 0)).toBe('./assets/rock_0.png');
+    expect(assets.resolveObstacleSprite('woodland', 'rock', 1)).toBe('./assets/rock_1.png');
+    // Biome suffixed variants
+    expect(assets.resolveObstacleSprite('ashen', 'tree', 0)).toBe('./assets/ashen_tree_0.png');
+    expect(assets.resolveObstacleSprite('ashen', 'tree', 1)).toBe('./assets/ashen_tree_1.png');
+    // Scenic & camp props
+    expect(assets.resolveScenicSprite('fern', 'fen')).toBe('./assets/scenic_fen_fern.png');
+    expect(assets.resolveScenicSprite('fern', 'woodland')).toBe('./assets/scenic_fern.png');
+    expect(assets.resolveScenicSprite('missing', 'woodland')).toBeUndefined();
+    expect(assets.resolveCampPropSprite('bench')).toBe('./assets/prop_bench.png');
+    expect(assets.resolveCampPropSprite('missing')).toBeUndefined();
+  });
 });

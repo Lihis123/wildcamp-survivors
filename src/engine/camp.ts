@@ -22,10 +22,10 @@ const BASE_STRUCTURES: readonly CampStructure[] = [
   { id: 'camp-tent', kind: 'tent', x: -104, y: -74, radius: 32, height: 64, solid: true },
   { id: 'camp-crates', kind: 'crates', x: 110, y: -62, radius: 22, height: 34, solid: true },
   { id: 'camp-banner', kind: 'banner', x: -18, y: -124, radius: 10, height: 92, solid: false },
-  { id: 'camp-lantern-nw', kind: 'lantern', x: -130, y: -88, radius: 9, height: 62, solid: false },
-  { id: 'camp-lantern-ne', kind: 'lantern', x: 130, y: -88, radius: 9, height: 62, solid: false },
-  { id: 'camp-lantern-sw', kind: 'lantern', x: -130, y: 90, radius: 9, height: 62, solid: false },
-  { id: 'camp-lantern-se', kind: 'lantern', x: 130, y: 90, radius: 9, height: 62, solid: false }
+  { id: 'camp-lantern-nw', kind: 'lantern', x: -148, y: -56, radius: 9, height: 64, solid: false },
+  { id: 'camp-lantern-ne', kind: 'lantern', x: 146, y: -82, radius: 9, height: 64, solid: false },
+  { id: 'camp-lantern-sw', kind: 'lantern', x: -152, y: 86, radius: 9, height: 64, solid: false },
+  { id: 'camp-lantern-se', kind: 'lantern', x: 154, y: 70, radius: 9, height: 64, solid: false }
 ];
 
 export function createInitialCamp(): CampState {

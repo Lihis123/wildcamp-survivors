@@ -41,9 +41,12 @@ import {
   drawShrine25D
 } from './sprites';
 import {
+  buildCampDressingProps,
   buildCampPerimeterPalisade,
+  drawCampDressingProp25D,
   drawScenicProp25D,
   generateScenicProps,
+  type CampDressingProp,
   type CampWallSegment,
   type ScenicProp
 } from './scenic';
@@ -66,6 +69,7 @@ export interface RenderOptions {
 type DrawCmdKind =
   | 'obstacle'
   | 'scenic'
+  | 'campProp'
   | 'campWall'
   | 'structure'
   | 'shrine'
@@ -103,6 +107,8 @@ export class Renderer {
   private scenicProps: ScenicProp[] = [];
   private wallCacheKey = '';
   private campWallSegments: CampWallSegment[] = [];
+  private campPropCacheKey = '';
+  private campDressingProps: CampDressingProp[] = [];
 
   constructor(canvas: HTMLCanvasElement, assets: AssetManager = assetManager) {
     this.canvas = canvas;
@@ -355,6 +361,15 @@ export class Renderer {
       const sp = worldToScreen(st.x, st.y, 0, cam, vp);
       drawGroundShadow(ctx, sp.x, sp.y, st.radius * 1.25, 0, zoom, 0.3);
     }
+    const campPropKey = `${state.map.seed}:${state.map.roads.length}`;
+    if (campPropKey !== this.campPropCacheKey) {
+      this.campPropCacheKey = campPropKey;
+      this.campDressingProps = buildCampDressingProps(state.map.roads);
+    }
+    for (const cp of this.campDressingProps) {
+      const sp = worldToScreen(cp.x, cp.y, 0, cam, vp);
+      drawGroundShadow(ctx, sp.x, sp.y, cp.height * 0.56, 0, zoom, 0.28);
+    }
     for (const p of state.map.pickups) {
       if (p.collected) continue;
       const sp = worldToScreen(p.x, p.y, 0, cam, vp);
@@ -418,6 +433,11 @@ export class Renderer {
     for (const st of state.camp.structures) {
       const sp = worldToScreen(st.x, st.y, 0, cam, vp);
       pushCmd('structure', st.y, sp.x, sp.y, st);
+    }
+
+    for (const cp of this.campDressingProps) {
+      const sp = worldToScreen(cp.x, cp.y, 0, cam, vp);
+      pushCmd('campProp', cp.y, sp.x, sp.y, cp);
     }
 
     // Cohesive curved timber palisade wall around camp perimeter when palisade Lv >= 1
@@ -531,7 +551,18 @@ export class Renderer {
             zoom,
             state.time,
             state.map.biome,
-            reducedMotion
+            reducedMotion,
+            this.assets
+          );
+          break;
+        case 'campProp':
+          drawCampDressingProp25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as CampDressingProp,
+            zoom,
+            this.assets
           );
           break;
         case 'campWall':

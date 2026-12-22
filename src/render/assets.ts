@@ -81,6 +81,8 @@ export interface AssetManifest {
     shrines?: Record<string, SpriteAssetSpec>;
     pickups?: Record<string, SpriteAssetSpec>;
     dayEvents?: Record<string, SpriteAssetSpec>;
+    scenic?: Record<string, SpriteAssetSpec>;
+    campProps?: Record<string, SpriteAssetSpec>;
   };
   textures?: {
     biomeGround?: Record<string, string>;
@@ -575,8 +577,10 @@ export class AssetManager {
 
   resolveObstacleSprite(
     biomeId: BiomeId | undefined,
-    kind: ObstacleKind
+    kind: ObstacleKind,
+    variant?: number
   ): SpriteAssetSpec | undefined {
+    const obstacles = this.manifest.sprites?.obstacles;
     if (biomeId) {
       try {
         const biome = getBiomeDef(biomeId);
@@ -585,10 +589,45 @@ export class AssetManager {
       } catch {
         // ignore unknown biome
       }
-      const mBiome = this.manifest.sprites?.obstacles?.[`${biomeId}_${kind}`];
+      if (variant !== undefined) {
+        const v = ((Math.floor(variant) % 3) + 3) % 3;
+        const v2 = v % 2;
+        const exact = obstacles?.[`${biomeId}_${kind}_${v}`];
+        if (exact) return exact;
+        if (v === 0 && obstacles?.[`${biomeId}_${kind}`]) {
+          return obstacles[`${biomeId}_${kind}`];
+        }
+        const pair = obstacles?.[`${biomeId}_${kind}_${v2}`];
+        if (pair) return pair;
+      }
+      const mBiome = obstacles?.[`${biomeId}_${kind}`];
       if (mBiome) return mBiome;
     }
-    return this.manifest.sprites?.obstacles?.[kind];
+    if (variant !== undefined) {
+      const v = ((Math.floor(variant) % 3) + 3) % 3;
+      const v2 = v % 2;
+      const gExact = obstacles?.[`${kind}_${v}`];
+      if (gExact) return gExact;
+      if (v === 0 && obstacles?.[kind]) {
+        return obstacles[kind];
+      }
+      const gPair = obstacles?.[`${kind}_${v2}`];
+      if (gPair) return gPair;
+    }
+    return obstacles?.[kind];
+  }
+
+  resolveScenicSprite(kind: string, biomeId?: BiomeId): SpriteAssetSpec | undefined {
+    const scenic = this.manifest.sprites?.scenic;
+    if (!scenic) return undefined;
+    if (biomeId && scenic[`${biomeId}_${kind}`]) {
+      return scenic[`${biomeId}_${kind}`];
+    }
+    return scenic[kind];
+  }
+
+  resolveCampPropSprite(kind: string): SpriteAssetSpec | undefined {
+    return this.manifest.sprites?.campProps?.[kind];
   }
 
   resolveCampStructureSprite(kind: CampStructure['kind']): SpriteAssetSpec | undefined {

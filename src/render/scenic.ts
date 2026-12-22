@@ -1,6 +1,83 @@
 import { hashSeed, mulberry32 } from '../engine/rng';
 import type { BiomeId, MapData, Vec2 } from '../engine/types';
+import { assetManager, type AssetManager } from './assets';
+import { GROUND_TILT } from './projection';
 import { smoothPolyline } from './terrain';
+
+export type CampDressingPropKind = 'bench' | 'woodpile' | 'barrel' | 'bedroll';
+
+export interface CampDressingProp {
+  id: string;
+  kind: CampDressingPropKind;
+  x: number;
+  y: number;
+  height: number;
+  flip: boolean;
+}
+
+const CAMP_DRESSING_SLOTS: readonly CampDressingProp[] = [
+  { id: 'prop-bench-sw', kind: 'bench', x: -56, y: 56, height: 28, flip: false },
+  { id: 'prop-bench-se', kind: 'bench', x: 64, y: 46, height: 28, flip: true },
+  { id: 'prop-woodpile-nw', kind: 'woodpile', x: -102, y: 18, height: 36, flip: false },
+  { id: 'prop-barrel-ne', kind: 'barrel', x: 132, y: -20, height: 36, flip: false },
+  { id: 'prop-bedroll-nw', kind: 'bedroll', x: -72, y: -44, height: 26, flip: false }
+];
+
+function pointToSegDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+  return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+}
+
+export function buildCampDressingProps(roads: readonly Vec2[][]): CampDressingProp[] {
+  return CAMP_DRESSING_SLOTS.filter((slot) => {
+    for (const road of roads) {
+      if (road.length === 0) continue;
+      const first = road[0];
+      if (pointToSegDist(slot.x, slot.y, 0, 0, first.x, first.y) < 24) {
+        return false;
+      }
+      if (road.length >= 2 && pointToSegDist(slot.x, slot.y, first.x, first.y, road[1].x, road[1].y) < 24) {
+        return false;
+      }
+    }
+    return true;
+  }).map((slot) => ({ ...slot }));
+}
+
+export function drawCampDressingProp25D(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  prop: CampDressingProp,
+  zoom: number,
+  assets: AssetManager = assetManager
+): void {
+  const spec = assets.resolveCampPropSprite(prop.kind);
+  assets.drawSprite25D(ctx, spec, sx, sy, prop.height * zoom, prop.flip);
+}
+
+const SCENIC_SPRITE_META: Record<ScenicPropKind, { key: string; height: number }> = {
+  fern: { key: 'fern', height: 28 },
+  wildflowers: { key: 'wildflowers', height: 26 },
+  log: { key: 'log', height: 30 },
+  stump: { key: 'stump', height: 32 },
+  mushrooms: { key: 'mushrooms', height: 26 },
+  cattails: { key: 'cattails', height: 38 },
+  bog_shrooms: { key: 'bog_shrooms', height: 28 },
+  obsidian_shards: { key: 'obsidian', height: 36 },
+  cinder_vent: { key: 'cinder', height: 30 },
+  charred_ribs: { key: 'obsidian', height: 30 },
+  heather: { key: 'heather', height: 28 },
+  cairn: { key: 'cairn', height: 34 },
+  tussock: { key: 'fern', height: 24 },
+  ruin_stump: { key: 'ruin_stump', height: 36 },
+  rune_tablet: { key: 'ruin_stump', height: 36 },
+  vine_bush: { key: 'fern', height: 30 }
+};
 
 export type ScenicPropKind =
   | 'fern'
@@ -53,36 +130,36 @@ const BIOME_SCENIC_WEIGHTS: Record<
   ReadonlyArray<{ kind: ScenicPropKind; weight: number }>
 > = {
   woodland: [
-    { kind: 'fern', weight: 32 },
-    { kind: 'wildflowers', weight: 22 },
-    { kind: 'log', weight: 15 },
-    { kind: 'stump', weight: 14 },
-    { kind: 'mushrooms', weight: 17 }
+    { kind: 'fern', weight: 36 },
+    { kind: 'wildflowers', weight: 28 },
+    { kind: 'mushrooms', weight: 18 },
+    { kind: 'log', weight: 9 },
+    { kind: 'stump', weight: 9 }
   ],
   fen: [
-    { kind: 'cattails', weight: 28 },
-    { kind: 'fern', weight: 24 },
-    { kind: 'log', weight: 15 },
-    { kind: 'bog_shrooms', weight: 19 },
-    { kind: 'stump', weight: 14 }
+    { kind: 'cattails', weight: 32 },
+    { kind: 'fern', weight: 28 },
+    { kind: 'bog_shrooms', weight: 22 },
+    { kind: 'log', weight: 9 },
+    { kind: 'stump', weight: 9 }
   ],
   ashen: [
-    { kind: 'obsidian_shards', weight: 30 },
-    { kind: 'cinder_vent', weight: 24 },
-    { kind: 'charred_ribs', weight: 20 },
-    { kind: 'stump', weight: 26 }
+    { kind: 'obsidian_shards', weight: 34 },
+    { kind: 'cinder_vent', weight: 28 },
+    { kind: 'charred_ribs', weight: 18 },
+    { kind: 'stump', weight: 20 }
   ],
   highlands: [
-    { kind: 'heather', weight: 30 },
-    { kind: 'tussock', weight: 30 },
-    { kind: 'cairn', weight: 20 },
+    { kind: 'heather', weight: 34 },
+    { kind: 'tussock', weight: 28 },
+    { kind: 'cairn', weight: 18 },
     { kind: 'fern', weight: 20 }
   ],
   ruins: [
     { kind: 'ruin_stump', weight: 24 },
-    { kind: 'rune_tablet', weight: 20 },
-    { kind: 'vine_bush', weight: 24 },
-    { kind: 'fern', weight: 18 },
+    { kind: 'rune_tablet', weight: 16 },
+    { kind: 'vine_bush', weight: 26 },
+    { kind: 'fern', weight: 20 },
     { kind: 'mushrooms', weight: 14 }
   ]
 };
@@ -115,14 +192,14 @@ export function generateScenicProps(map: MapData, campSafeRadius: number): Sceni
     return true;
   };
 
-  // 1. ~45 roadside accent props framing the smoothed roads
-  const roadTarget = 45;
+  // 1. ~32 roadside accent props framing the smoothed roads
+  const roadTarget = 32;
   if (map.roads.length > 0) {
     const smoothed = map.roads
       .filter((r) => r.length >= 2)
       .map((r) => smoothPolyline(r, 4));
     let attempts = 0;
-    while (props.length < roadTarget && attempts < roadTarget * 6 && smoothed.length > 0) {
+    while (props.length < roadTarget && attempts < roadTarget * 7 && smoothed.length > 0) {
       attempts++;
       const road = smoothed[Math.floor(rng() * smoothed.length)];
       const idx = 1 + Math.floor(rng() * Math.max(1, road.length - 2));
@@ -133,16 +210,16 @@ export function generateScenicProps(map: MapData, campSafeRadius: number): Sceni
       const len = Math.hypot(nx, ny);
       if (len < 1e-3) continue;
       const side = rng() > 0.5 ? 1 : -1;
-      const dist = 28 + rng() * 28;
+      const dist = 28 + rng() * 32;
       const x = a.x + (nx / len) * side * dist;
       const y = a.y + (ny / len) * side * dist;
-      if (!isValidSpot(x, y, 22)) continue;
+      if (!isValidSpot(x, y, 24)) continue;
       props.push({
         id: nextId++,
         kind: pickScenicKind(rng, map.biome),
         x,
         y,
-        scale: 0.85 + rng() * 0.42,
+        scale: 0.85 + rng() * 0.36,
         flip: rng() > 0.5,
         variant: Math.floor(rng() * 3),
         swayPhase: rng() * Math.PI * 2
@@ -150,24 +227,24 @@ export function generateScenicProps(map: MapData, campSafeRadius: number): Sceni
     }
   }
 
-  // 2. ~105 wilderness props filling empty expanses across the arena
-  const totalTarget = 150;
+  // 2. Curated wilderness props filling empty expanses (115 total)
+  const totalTarget = 115;
   let attempts = 0;
   const minR = campSafeRadius + 24;
   const maxR = Math.max(minR + 80, map.worldRadius - 55);
-  while (props.length < totalTarget && attempts < 700) {
+  while (props.length < totalTarget && attempts < 900) {
     attempts++;
     const angle = rng() * Math.PI * 2;
     const t = rng();
     const r = Math.sqrt(t * (maxR * maxR - minR * minR) + minR * minR);
     const x = Math.cos(angle) * r;
     const y = Math.sin(angle) * r;
-    if (!isValidSpot(x, y, 28)) continue;
+    if (!isValidSpot(x, y, 30)) continue;
 
     // Gentle spacing check so props cluster naturally without piling identically on one pixel
     let tooClose = false;
-    for (let i = Math.max(0, props.length - 40); i < props.length; i++) {
-      if (Math.hypot(x - props[i].x, y - props[i].y) < 34) {
+    for (let i = Math.max(0, props.length - 50); i < props.length; i++) {
+      if (Math.hypot(x - props[i].x, y - props[i].y) < 46) {
         tooClose = true;
         break;
       }
@@ -179,7 +256,7 @@ export function generateScenicProps(map: MapData, campSafeRadius: number): Sceni
       kind: pickScenicKind(rng, map.biome),
       x,
       y,
-      scale: 0.82 + rng() * 0.48,
+      scale: 0.84 + rng() * 0.38,
       flip: rng() > 0.5,
       variant: Math.floor(rng() * 3),
       swayPhase: rng() * Math.PI * 2
@@ -504,21 +581,45 @@ export function drawScenicProp25D(
   zoom: number,
   time: number,
   biome: BiomeId,
-  reducedMotion = false
+  reducedMotion = false,
+  assets: AssetManager = assetManager
 ): void {
-  const sprite = getScenicPropCanvas(prop.kind, biome, prop.variant);
-  if (!sprite) return;
-
-  const drawW = sprite.width * 1.45 * prop.scale * zoom;
-  const drawH = sprite.height * 1.45 * prop.scale * zoom;
   const sway =
     !reducedMotion && SWAYING_KINDS.has(prop.kind)
       ? Math.sin(time * 1.9 + prop.swayPhase) * 0.042
       : 0;
 
+  const meta = SCENIC_SPRITE_META[prop.kind];
+  if (meta) {
+    const spec = assets.resolveScenicSprite(meta.key, biome);
+    if (spec) {
+      const targetH = meta.height * prop.scale * zoom;
+      // Draw grounded contact shadow before sprite
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 14, 14, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 1 * zoom, targetH * 0.46, targetH * 0.46 * GROUND_TILT * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      if (
+        assets.drawSprite25D(ctx, spec, sx, sy, targetH, prop.flip, {
+          rotation: sway
+        })
+      ) {
+        return;
+      }
+    }
+  }
+
+  const sprite = getScenicPropCanvas(prop.kind, biome, prop.variant);
+  if (!sprite) return;
+
+  const drawW = sprite.width * 1.35 * prop.scale * zoom;
+  const drawH = sprite.height * 1.35 * prop.scale * zoom;
+
   ctx.save();
   // Subtle grounded contact shadow
-  ctx.fillStyle = 'rgba(10, 14, 14, 0.28)';
+  ctx.fillStyle = 'rgba(10, 14, 14, 0.24)';
   ctx.beginPath();
   ctx.ellipse(sx, sy + 1 * zoom, drawW * 0.42, drawW * 0.16, 0, 0, Math.PI * 2);
   ctx.fill();
