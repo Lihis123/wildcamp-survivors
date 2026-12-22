@@ -100,28 +100,123 @@ export function drawPond(
   obs: Obstacle,
   zoom: number,
   palette: BiomePalette,
-  time: number
+  time: number,
+  biome: BiomeId = 'woodland'
 ): void {
   const rx = obs.radius * 1.12 * zoom;
   const ry = rx * GROUND_TILT;
   ctx.save();
+
+  // Outer damp bank shadow
+  ctx.fillStyle = 'rgba(12, 18, 16, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(sx + 1.5 * zoom, sy + 2.5 * zoom, rx * 1.16, ry * 1.19, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Organic earthy/mossy shore rim
   ctx.fillStyle = palette.pondRim;
   ctx.beginPath();
-  ctx.ellipse(sx, sy, rx * 1.09, ry * 1.12, 0, 0, Math.PI * 2);
+  ctx.ellipse(sx, sy, rx * 1.1, ry * 1.13, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Recessed inner dark bank lip for 2.5D depth
+  ctx.fillStyle = 'rgba(10, 18, 20, 0.48)';
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 1 * zoom, rx * 1.02, ry * 1.04, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Water body with deep-center-to-shallow-edge radial gradient
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.scale(1, ry / Math.max(1, rx));
+  const waterGrad = ctx.createRadialGradient(-rx * 0.12, -rx * 0.1, rx * 0.08, 0, 0, rx);
+  waterGrad.addColorStop(0, 'rgba(14, 34, 42, 0.36)');
+  waterGrad.addColorStop(0.65, palette.pond);
+  waterGrad.addColorStop(1, palette.pond);
   ctx.fillStyle = palette.pond;
   ctx.beginPath();
-  ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
   ctx.fill();
-
-  // Animated water ripple ellipse
-  const ripple = 0.35 + ((time * 0.35 + obs.variant * 0.31) % 0.6);
-  ctx.strokeStyle = `rgba(195, 232, 255, ${(1 - ripple) * 0.35})`;
-  ctx.lineWidth = Math.max(1, 1.8 * zoom);
+  ctx.fillStyle = waterGrad;
   ctx.beginPath();
-  ctx.ellipse(sx, sy, rx * ripple, ry * ripple, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Soft upper-left sky/surface reflection highlight arc
+  ctx.strokeStyle = 'rgba(210, 238, 252, 0.28)';
+  ctx.lineWidth = Math.max(1.5, 2.4 * zoom);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, rx * 0.72, ry * 0.68, 0, Math.PI * 1.08, Math.PI * 1.62);
   ctx.stroke();
+
+  // 2 staggered animated water ripple ellipses
+  for (let i = 0; i < 2; i++) {
+    const ripple = 0.25 + ((time * 0.32 + obs.variant * 0.31 + i * 0.45) % 0.7);
+    ctx.strokeStyle = `rgba(195, 232, 255, ${(1 - ripple) * 0.32})`;
+    ctx.lineWidth = Math.max(1, 1.6 * zoom);
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rx * ripple, ry * ripple, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Deterministic biome shore micro-details
+  const v = Math.abs(obs.variant);
+  if (biome === 'woodland' || biome === 'fen') {
+    const padCount = 2 + (v % 2);
+    for (let i = 0; i < padCount; i++) {
+      const a = v * 1.7 + i * 2.1 + 0.5;
+      const px = sx + Math.cos(a) * rx * 0.56;
+      const py = sy + Math.sin(a) * ry * 0.54;
+      const pr = Math.max(3, (4.8 + (i % 2) * 1.6) * zoom);
+      ctx.fillStyle = '#3a6e44';
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr, pr * GROUND_TILT, a, 0.35, Math.PI * 2 - 0.15);
+      ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#5a9458';
+      ctx.beginPath();
+      ctx.arc(px - pr * 0.25, py - pr * 0.18, pr * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Tiny shoreline reeds
+    for (let i = 0; i < 3; i++) {
+      const a = v * 0.9 + 2.3 + i * 0.45;
+      const rxp = sx + Math.cos(a) * rx * 1.04;
+      const ryp = sy + Math.sin(a) * ry * 1.04;
+      ctx.fillStyle = '#2d4e34';
+      ctx.fillRect(rxp - 1 * zoom, ryp - 9 * zoom, 2 * zoom, 9 * zoom);
+      ctx.fillStyle = '#5e8c54';
+      ctx.fillRect(rxp - 1 * zoom, ryp - 9 * zoom, 2 * zoom, 3 * zoom);
+    }
+  } else if (biome === 'ruins' || biome === 'highlands') {
+    for (let i = 0; i < 3; i++) {
+      const a = v * 1.3 + i * 1.9;
+      const stx = sx + Math.cos(a) * rx * 1.03;
+      const sty = sy + Math.sin(a) * ry * 1.03;
+      ctx.fillStyle = palette.rockSide;
+      ctx.beginPath();
+      ctx.ellipse(stx, sty, 5.5 * zoom, 3.8 * zoom, a, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = palette.rockTop;
+      ctx.beginPath();
+      ctx.ellipse(stx - 1 * zoom, sty - 1 * zoom, 2.8 * zoom, 1.8 * zoom, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (biome === 'ashen') {
+    for (let i = 0; i < 3; i++) {
+      const phase = (time * 0.7 + v * 0.4 + i * 0.33) % 1;
+      const ax = sx + Math.cos(v + i * 2.1) * rx * 0.45;
+      const ay = sy - phase * 10 * zoom;
+      ctx.fillStyle = `rgba(220, 198, 178, ${(1 - phase) * 0.25})`;
+      ctx.beginPath();
+      ctx.arc(ax, ay, (2 + phase * 3) * zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   ctx.restore();
 }
 

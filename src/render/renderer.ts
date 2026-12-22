@@ -1,4 +1,3 @@
-import { hasAnyAffordableCampAction } from '../engine/camp';
 import { COOP_REVIVE_RADIUS, getAlivePlayers, getAllPlayers, getLocalPlayer } from '../engine/coop';
 import { getBiomeDef, getEnemyDef } from '../content/index';
 import { getElementMeta } from '../engine/elements';
@@ -40,6 +39,7 @@ import {
   drawProjectile,
   drawShrine25D
 } from './sprites';
+import { TerrainRenderer } from './terrain';
 
 export interface JoystickVisual {
   active: boolean;
@@ -88,6 +88,7 @@ export class Renderer {
   private drawQueue: DrawCommand[] = [];
   private activeQueue: DrawCommand[] = [];
   private drawQueueCount = 0;
+  private terrain = new TerrainRenderer();
 
   constructor(canvas: HTMLCanvasElement, assets: AssetManager = assetManager) {
     this.canvas = canvas;
@@ -164,115 +165,15 @@ export class Renderer {
     const zoom = cam.zoom;
     const palette = getBiomeDef(state.map.biome).palette;
 
-    // 1. Background fill & world ground ellipse (supports optional seamless biome tile patterns)
-    const center = worldToScreen(0, 0, 0, cam, vp);
-    const outerPat = this.assets.getPattern(ctx, this.assets.resolveBiomeOuterTexture(state.map.biome));
-    if (outerPat) {
-      ctx.save();
-      ctx.fillStyle = outerPat;
-      ctx.translate(center.x, center.y);
-      ctx.scale(zoom, zoom * GROUND_TILT);
-      const halfW = vp.width / zoom + Math.abs(center.x) / zoom + 512;
-      const halfH = vp.height / (zoom * GROUND_TILT) + Math.abs(center.y) / (zoom * GROUND_TILT) + 512;
-      ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = palette.outer;
-      ctx.fillRect(0, 0, vp.width, vp.height);
-    }
-
-    const wrx = state.map.worldRadius * zoom;
-    const wry = wrx * GROUND_TILT;
-
-    const groundPat = this.assets.getPattern(ctx, this.assets.resolveBiomeGroundTexture(state.map.biome));
-    if (groundPat) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.translate(center.x, center.y);
-      ctx.scale(zoom, zoom * GROUND_TILT);
-      ctx.fillStyle = groundPat;
-      const wr = state.map.worldRadius;
-      ctx.fillRect(-wr, -wr, wr * 2, wr * 2);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = palette.base;
-      ctx.beginPath();
-      ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Organic ground patches
-    for (const gp of state.map.groundPatches) {
-      const p = worldToScreen(gp.x, gp.y, 0, cam, vp);
-      ctx.save();
-      ctx.fillStyle = gp.shade >= 0 ? palette.patchLight : palette.patchDark;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, gp.rx * zoom, gp.ry * GROUND_TILT * zoom, gp.angle, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Winding dirt roads from camp to portals
-    ctx.save();
-    ctx.strokeStyle = palette.road;
-    ctx.globalAlpha = 0.58;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(10, 48 * zoom);
-    for (const road of state.map.roads) {
-      if (road.length < 2) continue;
-      ctx.beginPath();
-      const first = worldToScreen(road[0].x, road[0].y, 0, cam, vp);
-      ctx.moveTo(first.x, first.y);
-      for (let i = 1; i < road.length; i++) {
-        const pt = worldToScreen(road[i].x, road[i].y, 0, cam, vp);
-        ctx.lineTo(pt.x, pt.y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Persistent Main Camp clearing ring
-    ctx.save();
-    ctx.fillStyle = 'rgba(164, 134, 92, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, state.camp.safeRadius * 0.88 * zoom, state.camp.safeRadius * 0.88 * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 224, 150, 0.25)';
-    ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
-    ctx.setLineDash([8 * zoom, 8 * zoom]);
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, state.camp.safeRadius * zoom, state.camp.safeRadius * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Subtle pulsing gold beacon around campfire when an upgrade/repair is affordable during Day
-    if (state.phase === 'DAY' && hasAnyAffordableCampAction(state.camp, state.resources)) {
-      const pulse = 1 + Math.sin(state.time * 4) * 0.08;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 214, 102, 0.65)';
-      ctx.lineWidth = Math.max(2, 3.2 * zoom);
-      ctx.beginPath();
-      ctx.ellipse(center.x, center.y, 76 * pulse * zoom, 76 * pulse * GROUND_TILT * zoom, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // World border ring
-    ctx.strokeStyle = 'rgba(18, 22, 20, 0.65)';
-    ctx.lineWidth = Math.max(4, 10 * zoom);
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, wrx, wry, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    // 1. Layered cached terrain background (seamless outer/ground tiles, soft patches, smooth roads, decals, rim)
+    this.terrain.drawBackground(ctx, state, cam, vp, this.assets, palette);
 
     // 2. Ground-plane ponds, zones, portals, rally zone, charger telegraphs
     for (const obs of state.map.obstacles) {
       if (obs.kind !== 'pond') continue;
       const sp = worldToScreen(obs.x, obs.y, 0, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -120 || sp.y > vp.height + 120) continue;
-      drawPond(ctx, sp.x, sp.y, obs, zoom, palette, state.time);
+      drawPond(ctx, sp.x, sp.y, obs, zoom, palette, state.time, state.map.biome);
     }
 
     for (const z of state.zones) {
@@ -753,6 +654,9 @@ export class Renderer {
       ctx.fillText(ft.text, sp.x, sp.y);
     }
     ctx.restore();
+
+    // 6b. Ambient biome atmosphere (subtle vignette & drifting fireflies/embers/mist)
+    this.terrain.drawAmbientAtmosphere(ctx, state, cam, vp, reducedMotion);
 
     // 7. Offscreen edge pointers (Camp during Day when far, Downed teammates, Active Portals, Boss)
     if (state.phase === 'DAY' && Math.hypot(localPlayer.x, localPlayer.y) > 420) {
