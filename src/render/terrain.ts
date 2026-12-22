@@ -289,7 +289,7 @@ function pickDecalKind(rng: () => number, biome: BiomeId): TerrainDecalKind {
 export function generateBiomeDecals(map: MapData, campSafeRadius: number): TerrainDecal[] {
   const rng = mulberry32(hashSeed(map.seed, 9103));
   const decals: TerrainDecal[] = [];
-  const targetCount = 210;
+  const targetCount = 620;
   const maxR = Math.max(120, map.worldRadius - 50);
   const minR = Math.max(68, Math.min(campSafeRadius * 0.42, 82));
 
@@ -626,17 +626,108 @@ export class TerrainRenderer {
 
     ctx.putImageData(imgData, 0, 0);
 
-    // 3. Asymmetric natural stepping stones at road entrances into camp (no rigid brick circle)
+    // 3. Lived-in campsite floor details (flagstone hearth apron, benches, rug, firewood, chopping stump)
+    const cx = Math.round(toX(0));
+    const cy = Math.round(toY(0));
+
+    // Soft warm golden campfire floor radiance
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, GROUND_TILT);
+    const hearthGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, 92);
+    hearthGlow.addColorStop(0, 'rgba(255, 198, 96, 0.24)');
+    hearthGlow.addColorStop(0.5, 'rgba(220, 148, 64, 0.10)');
+    hearthGlow.addColorStop(1, 'rgba(220, 148, 64, 0)');
+    ctx.fillStyle = hearthGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Circular weathered cobblestone hearth apron (r = 36..62)
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.1;
+      const rr = 48 + (i % 2) * 7;
+      const stX = Math.round(toX(Math.cos(a) * rr));
+      const stY = Math.round(toY(Math.sin(a) * rr));
+      const sw = 8 + (i % 3);
+      const sh = 5 + (i % 2);
+      ctx.fillStyle = 'rgba(20, 18, 14, 0.40)';
+      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY - 1, sw, sh);
+      ctx.fillStyle = i % 2 === 0 ? '#626864' : '#575d59';
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw, sh);
+      ctx.fillStyle = 'rgba(190, 196, 184, 0.25)';
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw - 1, 1);
+    }
+
+    // Two cozy split-log sitting benches facing the campfire (SW & SE)
+    for (const side of [-1, 1]) {
+      const bx = Math.round(toX(side * 68));
+      const by = Math.round(toY(50));
+      ctx.fillStyle = 'rgba(16, 14, 12, 0.45)';
+      ctx.fillRect(bx - 12, by + 1, 26, 6);
+      ctx.fillStyle = '#3d281a';
+      ctx.fillRect(bx - 13, by - 3, 26, 6);
+      ctx.fillStyle = '#6c4930';
+      ctx.fillRect(bx - 12, by - 2, 24, 4);
+      ctx.fillStyle = '#8c6242';
+      ctx.fillRect(bx - 12, by - 2, 22, 2);
+      // End-grain face
+      ctx.fillStyle = '#b0865c';
+      ctx.fillRect(side < 0 ? bx + 10 : bx - 12, by - 2, 2, 4);
+    }
+
+    // Woven camp bedroll/rug & stacked firewood beside the tent (-104, -74)
+    const rugX = Math.round(toX(-88));
+    const rugY = Math.round(toY(-44));
+    ctx.fillStyle = 'rgba(24, 14, 12, 0.35)';
+    ctx.fillRect(rugX - 9, rugY - 3, 20, 9);
+    ctx.fillStyle = '#6e2c2a';
+    ctx.fillRect(rugX - 10, rugY - 4, 20, 8);
+    ctx.fillStyle = '#993e34';
+    ctx.fillRect(rugX - 8, rugY - 3, 16, 6);
+    ctx.fillStyle = '#d4a64a';
+    ctx.fillRect(rugX - 9, rugY - 3, 1, 6);
+    ctx.fillRect(rugX + 8, rugY - 3, 1, 6);
+
+    const fwX = Math.round(toX(-124));
+    const fwY = Math.round(toY(-40));
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.42)';
+    ctx.fillRect(fwX - 6, fwY + 2, 13, 3);
+    ctx.fillStyle = '#4a3222';
+    ctx.fillRect(fwX - 6, fwY - 1, 12, 3);
+    ctx.fillStyle = '#694830';
+    ctx.fillRect(fwX - 5, fwY - 3, 10, 3);
+    ctx.fillStyle = '#a88058';
+    ctx.fillRect(fwX + 4, fwY - 3, 2, 2);
+    ctx.fillRect(fwX + 5, fwY - 1, 2, 2);
+
+    // Wood-chopping stump + woodchips beside crates (110, -62)
+    const cpX = Math.round(toX(92));
+    const cpY = Math.round(toY(-34));
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.38)';
+    ctx.fillRect(cpX - 4, cpY + 2, 10, 3);
+    ctx.fillStyle = '#4d3322';
+    ctx.fillRect(cpX - 4, cpY - 3, 8, 6);
+    ctx.fillStyle = '#a88058';
+    ctx.fillRect(cpX - 4, cpY - 4, 8, 2);
+    // Woodchips
+    ctx.fillStyle = '#c49d72';
+    ctx.fillRect(cpX + 6, cpY + 1, 2, 1);
+    ctx.fillRect(cpX - 7, cpY + 2, 2, 1);
+    ctx.fillRect(cpX + 4, cpY + 3, 1, 1);
+
+    // Asymmetric flat stepping stones at road entrances into camp
     const entryStoneCount = Math.min(5, Math.max(3, map.roads.length));
     for (let i = 0; i < entryStoneCount; i++) {
       const rawRoad = map.roads[i];
       if (!rawRoad || rawRoad.length === 0) continue;
       const baseAng = Math.atan2(rawRoad[0].y, rawRoad[0].x);
-      const jitter = ((i % 2 === 0 ? 1 : -1) * 0.14);
-      const rr = 66 + (i % 3) * 16;
+      const jitter = (i % 2 === 0 ? 1 : -1) * 0.14;
+      const rr = 140 + (i % 2) * 18;
       const stX = Math.round(toX(Math.cos(baseAng + jitter) * rr));
       const stY = Math.round(toY(Math.sin(baseAng + jitter) * rr));
-      const sw = 7 + (i % 2) * 2;
+      const sw = 8 + (i % 2) * 2;
       const sh = 5;
       ctx.fillStyle = 'rgba(20, 18, 14, 0.42)';
       ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY - 1, sw, sh);
@@ -926,6 +1017,22 @@ export class TerrainRenderer {
         ctx.fillRect(px, py, 8, 2);
       } else {
         ctx.fillRect(px, py, size, size);
+      }
+    }
+
+    // Subtle low drifting ground mist wisps in Fen and Ruins
+    if (biome === 'fen' || biome === 'ruins') {
+      for (let m = 0; m < 6; m++) {
+        const mw = 220 + (m % 3) * 90;
+        const mh = 34 + (m % 2) * 16;
+        const speed = 10 + (m % 3) * 4;
+        const mx = ((((m * 310 + t * speed - cam.x * 0.18) % (w + mw)) + (w + mw)) % (w + mw)) - mw * 0.5;
+        const my = ((m * 140 + 90 - cam.y * 0.12) % h + h) % h;
+        ctx.fillStyle = biome === 'fen' ? '#88c4b8' : '#9eb8a8';
+        ctx.globalAlpha = 0.055;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, mw * 0.5, mh * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     ctx.restore();

@@ -25,6 +25,7 @@ import {
 } from './projection';
 import {
   drawCampStructure25D,
+  drawCampWallSegment25D,
   drawCompanion25D,
   drawDayEvent25D,
   drawEffect,
@@ -39,6 +40,13 @@ import {
   drawProjectile,
   drawShrine25D
 } from './sprites';
+import {
+  buildCampPerimeterPalisade,
+  drawScenicProp25D,
+  generateScenicProps,
+  type CampWallSegment,
+  type ScenicProp
+} from './scenic';
 import { TerrainRenderer } from './terrain';
 
 export interface JoystickVisual {
@@ -57,6 +65,8 @@ export interface RenderOptions {
 
 type DrawCmdKind =
   | 'obstacle'
+  | 'scenic'
+  | 'campWall'
   | 'structure'
   | 'shrine'
   | 'dayEvent'
@@ -89,6 +99,10 @@ export class Renderer {
   private activeQueue: DrawCommand[] = [];
   private drawQueueCount = 0;
   private terrain = new TerrainRenderer();
+  private scenicCacheKey = '';
+  private scenicProps: ScenicProp[] = [];
+  private wallCacheKey = '';
+  private campWallSegments: CampWallSegment[] = [];
 
   constructor(canvas: HTMLCanvasElement, assets: AssetManager = assetManager) {
     this.canvas = canvas;
@@ -406,6 +420,33 @@ export class Renderer {
       pushCmd('structure', st.y, sp.x, sp.y, st);
     }
 
+    // Cohesive curved timber palisade wall around camp perimeter when palisade Lv >= 1
+    const wallKey = `${state.map.seed}:${state.camp.upgrades.palisade}:${state.map.roads.length}`;
+    if (wallKey !== this.wallCacheKey) {
+      this.wallCacheKey = wallKey;
+      this.campWallSegments = buildCampPerimeterPalisade(
+        state.map.roads,
+        state.camp.upgrades.palisade
+      );
+    }
+    for (const seg of this.campWallSegments) {
+      const sp = worldToScreen(seg.x, seg.y, 0, cam, vp);
+      if (sp.x < -90 || sp.x > vp.width + 90 || sp.y < -110 || sp.y > vp.height + 110) continue;
+      pushCmd('campWall', seg.y, sp.x, sp.y, seg);
+    }
+
+    // Non-colliding 2.5D scenic wilderness flora & roadside dressing
+    const scenicKey = `${state.map.seed}:${state.map.biome}:${state.camp.safeRadius}`;
+    if (scenicKey !== this.scenicCacheKey) {
+      this.scenicCacheKey = scenicKey;
+      this.scenicProps = generateScenicProps(state.map, state.camp.safeRadius);
+    }
+    for (const prop of this.scenicProps) {
+      const sp = worldToScreen(prop.x, prop.y, 0, cam, vp);
+      if (sp.x < -80 || sp.x > vp.width + 80 || sp.y < -90 || sp.y > vp.height + 90) continue;
+      pushCmd('scenic', prop.y, sp.x, sp.y, prop);
+    }
+
     for (const shrine of state.map.shrines) {
       const sp = worldToScreen(shrine.x, shrine.y, 0, cam, vp);
       if (sp.x < -120 || sp.x > vp.width + 120 || sp.y < -140 || sp.y > vp.height + 140) continue;
@@ -478,6 +519,30 @@ export class Renderer {
             palette,
             cmd.alpha,
             state.map.biome,
+            this.assets
+          );
+          break;
+        case 'scenic':
+          drawScenicProp25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as ScenicProp,
+            zoom,
+            state.time,
+            state.map.biome,
+            reducedMotion
+          );
+          break;
+        case 'campWall':
+          drawCampWallSegment25D(
+            ctx,
+            cmd.sx,
+            cmd.sy,
+            cmd.ref as CampWallSegment,
+            state.camp.upgrades.palisade,
+            zoom,
+            state.time,
             this.assets
           );
           break;
@@ -792,7 +857,7 @@ export class Renderer {
     const cy = vp.height * 0.5;
     const angle = Math.atan2(sp.y - cy, sp.x - cx);
     const rx = vp.width * 0.5 - pad;
-    const ry = vp.height * 0.5 - (pad + 38);
+    const ry = vp.height * 0.5 - 56;
     const cosA = Math.cos(angle);
     const sinA = Math.sin(angle);
     const tx = Math.abs(cosA) > 1e-4 ? rx / Math.abs(cosA) : Infinity;
@@ -802,7 +867,7 @@ export class Renderer {
     const py = cy + sinA * t;
 
     const clampedX = Math.max(pad, Math.min(vp.width - pad, px));
-    const clampedY = Math.max(pad + 50, Math.min(vp.height - pad - 60, py));
+    const clampedY = Math.max(58, Math.min(vp.height - 62, py));
 
     const ctx = this.ctx;
     ctx.save();

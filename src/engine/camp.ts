@@ -19,13 +19,13 @@ export const CAMP_UPGRADE_DEFS: readonly CampUpgradeDef[] = CAMP_UPGRADE_DEFS_LI
 
 const BASE_STRUCTURES: readonly CampStructure[] = [
   { id: 'camp-fire', kind: 'campfire', x: 0, y: 0, radius: 26, height: 36, solid: true },
-  { id: 'camp-tent', kind: 'tent', x: -98, y: -68, radius: 32, height: 56, solid: true },
-  { id: 'camp-crates', kind: 'crates', x: 106, y: -54, radius: 22, height: 30, solid: true },
-  { id: 'camp-banner', kind: 'banner', x: 0, y: -118, radius: 10, height: 82, solid: false },
-  { id: 'camp-lantern-nw', kind: 'lantern', x: -145, y: -110, radius: 9, height: 54, solid: false },
-  { id: 'camp-lantern-ne', kind: 'lantern', x: 145, y: -110, radius: 9, height: 54, solid: false },
-  { id: 'camp-lantern-sw', kind: 'lantern', x: -145, y: 110, radius: 9, height: 54, solid: false },
-  { id: 'camp-lantern-se', kind: 'lantern', x: 145, y: 110, radius: 9, height: 54, solid: false }
+  { id: 'camp-tent', kind: 'tent', x: -104, y: -74, radius: 32, height: 64, solid: true },
+  { id: 'camp-crates', kind: 'crates', x: 110, y: -62, radius: 22, height: 34, solid: true },
+  { id: 'camp-banner', kind: 'banner', x: -18, y: -124, radius: 10, height: 92, solid: false },
+  { id: 'camp-lantern-nw', kind: 'lantern', x: -130, y: -88, radius: 9, height: 62, solid: false },
+  { id: 'camp-lantern-ne', kind: 'lantern', x: 130, y: -88, radius: 9, height: 62, solid: false },
+  { id: 'camp-lantern-sw', kind: 'lantern', x: -130, y: 90, radius: 9, height: 62, solid: false },
+  { id: 'camp-lantern-se', kind: 'lantern', x: 130, y: 90, radius: 9, height: 62, solid: false }
 ];
 
 export function createInitialCamp(): CampState {

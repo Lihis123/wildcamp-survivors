@@ -82,25 +82,25 @@ function countActiveSynergies(state: GameState): number {
 export const DEFAULT_MAX_CAMP_UPGRADE_LEVEL = 5;
 
 const PALISADE_SLOTS: readonly CampStructure[] = [
-  { id: 'camp-palisade-nw', kind: 'palisade', x: -155, y: -128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-ne', kind: 'palisade', x: 155, y: -128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-sw', kind: 'palisade', x: -155, y: 128, radius: 24, height: 42, solid: false },
-  { id: 'camp-palisade-se', kind: 'palisade', x: 155, y: 128, radius: 24, height: 42, solid: false }
+  { id: 'camp-palisade-nw', kind: 'palisade', x: -176, y: -116, radius: 24, height: 48, solid: false },
+  { id: 'camp-palisade-ne', kind: 'palisade', x: 176, y: -116, radius: 24, height: 48, solid: false },
+  { id: 'camp-palisade-sw', kind: 'palisade', x: -176, y: 122, radius: 24, height: 48, solid: false },
+  { id: 'camp-palisade-se', kind: 'palisade', x: 176, y: 122, radius: 24, height: 48, solid: false }
 ];
 
 const WATCHTOWER_SLOTS: readonly CampStructure[] = [
-  { id: 'camp-tower-1', kind: 'watchtower', x: 88, y: 72, radius: 18, height: 78, solid: false },
-  { id: 'camp-tower-2', kind: 'watchtower', x: -94, y: 72, radius: 18, height: 78, solid: false },
-  { id: 'camp-tower-3', kind: 'watchtower', x: 0, y: -148, radius: 18, height: 78, solid: false }
+  { id: 'camp-tower-1', kind: 'watchtower', x: 116, y: 78, radius: 18, height: 92, solid: false },
+  { id: 'camp-tower-2', kind: 'watchtower', x: -116, y: 78, radius: 18, height: 92, solid: false },
+  { id: 'camp-tower-3', kind: 'watchtower', x: 56, y: -138, radius: 18, height: 92, solid: false }
 ];
 
 const TOTEM_STRUCTURE: CampStructure = {
   id: 'camp-totem',
   kind: 'totem',
-  x: 96,
-  y: -112,
+  x: -66,
+  y: -124,
   radius: 14,
-  height: 66,
+  height: 78,
   solid: false
 };
 

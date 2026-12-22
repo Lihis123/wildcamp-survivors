@@ -26,6 +26,7 @@ import {
 } from './animation';
 import { assetManager, type AssetManager } from './assets';
 import { GROUND_TILT } from './projection';
+import type { CampWallSegment } from './scenic';
 
 export type { BiomePalette };
 export const BIOME_PALETTES: Record<string, BiomePalette> = BIOME_PALETTES_LIVE;
@@ -478,6 +479,16 @@ export function drawObstacle25D(
     ctx.strokeRect(sx - w * 0.5, sy - h - d, w, d);
   }
 
+  // Root obstacle in soil with subtle base grass/moss tufts
+  if (obs.kind !== 'pond') {
+    const u = Math.max(1.5, Math.round(2.4 * zoom));
+    ctx.fillStyle = palette.treeDark;
+    ctx.fillRect(Math.round(sx - r * 0.72), Math.round(sy - u), u, u * 2);
+    ctx.fillRect(Math.round(sx + r * 0.52), Math.round(sy - u * 0.5), u, u * 1.5);
+    ctx.fillStyle = palette.treeMid;
+    ctx.fillRect(Math.round(sx - r * 0.72), Math.round(sy - u), u, u);
+  }
+
   ctx.restore();
 }
 
@@ -518,12 +529,15 @@ export function drawCampStructure25D(
 
     if (camp.shield > 0) {
       const shRatio = Math.min(1, camp.shield / Math.max(1, Math.max(60, camp.upgrades.palisade * 35)));
-      const shR = ringR + 6 * zoom;
-      ctx.strokeStyle = '#6ec8ff';
-      ctx.lineWidth = Math.max(2, 3.2 * zoom);
+      const shR = ringR + 8 * zoom;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120, 206, 255, 0.58)';
+      ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+      ctx.setLineDash([7 * zoom, 5 * zoom]);
       ctx.beginPath();
       ctx.ellipse(sx, sy, shR, shR * GROUND_TILT, 0, -Math.PI * 0.5, -Math.PI * 0.5 + shRatio * Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
     }
 
     // Hearth healing aura ground ring when upgraded
@@ -542,17 +556,17 @@ export function drawCampStructure25D(
     // Warm ground light pool beneath campfire
     const glow = getLanternGlowCanvas();
     if (glow) {
-      const gw = (94 + camp.upgrades.hearth * 14) * zoom;
+      const gw = (135 + camp.upgrades.hearth * 18) * zoom;
       const gh = gw * GROUND_TILT;
       ctx.save();
-      ctx.globalAlpha = 0.24 + Math.sin(time * 9) * 0.04;
+      ctx.globalAlpha = 0.28 + Math.sin(time * 9) * 0.04;
       ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
       ctx.restore();
     }
 
     // Custom campfire sprite base (only draw procedural stone ring/logs when sprite is absent)
     const fireSpec = assets.resolveCampStructureSprite('campfire');
-    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 42 * zoom, false, {
+    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 6 * zoom, 52 * zoom, false, {
       animState: 'idle',
       animTime: time
     });
@@ -583,7 +597,7 @@ export function drawCampStructure25D(
     }
 
     // Crisp animated pixel-art flame flickering at ~10fps cadence
-    const p = Math.max(2, Math.round((2.6 + camp.upgrades.hearth * 0.22) * zoom));
+    const p = Math.max(2, Math.round((3.0 + camp.upgrades.hearth * 0.25) * zoom));
     const frame = Math.floor(time * 10) % 4;
     const fx = Math.round(sx);
     const fy = Math.round(sy + 2 * zoom);
@@ -612,18 +626,18 @@ export function drawCampStructure25D(
     ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#ffffff' : '#fff6b0';
     ctx.fillRect(fx - p, fy - p * 2, p * 2, p * 2);
 
-    // 3 rising 1-pixel warm ember sparks
-    for (let s = 0; s < 3; s++) {
-      const sp = (time * 0.9 + s * 0.37) % 1;
-      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 2.1) * p * 3.5);
-      const ey = Math.round(fy - p * 6 - sp * p * 11);
+    // 4 rising 1-pixel warm ember sparks
+    for (let s = 0; s < 4; s++) {
+      const sp = (time * 0.85 + s * 0.27) % 1;
+      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 2.1) * p * 3.8);
+      const ey = Math.round(fy - p * 6 - sp * p * 12);
       ctx.fillStyle = sp > 0.65 ? '#f06e22' : '#ffd866';
       ctx.globalAlpha = 1 - sp;
       ctx.fillRect(ex, ey, Math.max(2, Math.round(p * 0.7)), Math.max(2, Math.round(p * 0.7)));
     }
     ctx.globalAlpha = 1;
   } else if (st.kind === 'tent') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 4 * zoom, 66 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('tent'), sx, sy + 4 * zoom, 84 * zoom, false)) {
       ctx.restore();
       return;
     }
@@ -658,7 +672,7 @@ export function drawCampStructure25D(
     ctx.closePath();
     ctx.fill();
   } else if (st.kind === 'crates') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('crates'), sx, sy, 42 * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('crates'), sx, sy, 52 * zoom, false)) {
       ctx.restore();
       return;
     }
@@ -681,7 +695,11 @@ export function drawCampStructure25D(
     ctx.fillRect(sx + 8 * zoom, sy - s2 - s2 * 0.45, s2, s2 * 0.45);
     ctx.strokeRect(sx + 8 * zoom, sy - s2, s2, s2);
   } else if (st.kind === 'banner') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('banner'), sx, sy, st.height * zoom, false)) {
+    if (
+      assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('banner'), sx, sy, 92 * zoom, false, {
+        rotation: Math.sin(time * 2.6) * 0.03
+      })
+    ) {
       ctx.restore();
       return;
     }
@@ -705,7 +723,22 @@ export function drawCampStructure25D(
     ctx.lineWidth = Math.max(1, 1.4 * zoom);
     ctx.stroke();
   } else if (st.kind === 'lantern') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('lantern'), sx, sy, st.height * zoom, false)) {
+    const glow = getLanternGlowCanvas();
+    if (glow) {
+      const gw = 58 * zoom;
+      const gh = gw * GROUND_TILT;
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
+      ctx.restore();
+    }
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('lantern'), sx, sy, 62 * zoom, false)) {
+      if (glow) {
+        const pulse = 1 + Math.sin(time * 6 + st.x) * 0.08;
+        const r = 24 * pulse * zoom;
+        ctx.globalAlpha = 0.34;
+        ctx.drawImage(glow, sx + 8 * zoom - r, sy - 40 * zoom - r, r * 2, r * 2);
+      }
       ctx.restore();
       return;
     }
@@ -736,11 +769,23 @@ export function drawCampStructure25D(
     ctx.arc(lx, ly, 4.8 * zoom, 0, Math.PI * 2);
     ctx.fill();
   } else if (st.kind === 'palisade') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('palisade'), sx, sy, (44 + camp.upgrades.palisade * 3) * zoom, false)) {
+    const lv = camp.upgrades.palisade;
+    const targetH = (56 + lv * 2) * zoom;
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('palisade'), sx, sy, targetH, false)) {
+      if (lv >= 2) {
+        // Subtle bastion corner iron/gold brace + small flickering torch top
+        ctx.fillStyle = lv >= 4 ? '#d4a63f' : '#808b94';
+        ctx.fillRect(Math.round(sx - 18 * zoom), Math.round(sy - targetH * 0.48), Math.round(36 * zoom), Math.max(2, Math.round(4 * zoom)));
+        const tp = Math.max(2, Math.round(2.4 * zoom));
+        const flick = Math.floor(time * 10 + st.x) % 2;
+        ctx.fillStyle = '#f06e22';
+        ctx.fillRect(Math.round(sx - tp), Math.round(sy - targetH - tp * (2 + flick)), tp * 2, tp * (2 + flick));
+        ctx.fillStyle = '#ffd466';
+        ctx.fillRect(Math.round(sx - tp * 0.5), Math.round(sy - targetH - tp * 1.5), tp, tp);
+      }
       ctx.restore();
       return;
     }
-    const lv = camp.upgrades.palisade;
     const postCount = 5;
     const span = 52 * zoom;
     const postH = (32 + lv * 3.5) * zoom;
@@ -770,7 +815,18 @@ export function drawCampStructure25D(
       ctx.fillRect(sx - span * 0.54, sy - postH * 0.24, span * 1.08, 5 * zoom);
     }
   } else if (st.kind === 'watchtower') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, st.height * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, 102 * zoom, false)) {
+      // Flickering pixel-art brazier flame atop watchtower bowl
+      const tp = Math.max(2, Math.round(2.5 * zoom));
+      const flick = Math.floor(time * 10 + st.x) % 3;
+      const bx = Math.round(sx);
+      const by = Math.round(sy - 95 * zoom);
+      ctx.fillStyle = '#c93b18';
+      ctx.fillRect(bx - tp * 2, by - tp * 2, tp * 4, tp * 2);
+      ctx.fillStyle = '#f06e22';
+      ctx.fillRect(bx - tp, by - tp * (3 + (flick === 1 ? 1 : 0)), tp * 2, tp * (2 + (flick === 1 ? 1 : 0)));
+      ctx.fillStyle = '#ffe278';
+      ctx.fillRect(bx - tp * 0.5, by - tp * 2, tp, tp);
       ctx.restore();
       return;
     }
@@ -841,7 +897,18 @@ export function drawCampStructure25D(
     ctx.arc(sx, deckY - 15 * zoom, 4 * zoom, 0, Math.PI * 2);
     ctx.fill();
   } else if (st.kind === 'totem') {
-    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('totem'), sx, sy, st.height * zoom, false)) {
+    if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('totem'), sx, sy, 84 * zoom, false)) {
+      // Floating elemental rune glow motes around the spirit monolith
+      const glowCols = ['#58d6c8', '#ffc93c', '#a8fff2'];
+      for (let m = 0; m < 3; m++) {
+        const a = time * 2.2 + (m * Math.PI * 2) / 3;
+        const mx = Math.round(sx + Math.cos(a) * 16 * zoom);
+        const my = Math.round(sy - 46 * zoom + Math.sin(a) * 8 * zoom + Math.sin(time * 3 + m) * 4 * zoom);
+        ctx.fillStyle = glowCols[m];
+        ctx.globalAlpha = 0.72;
+        ctx.fillRect(mx - 2, my - 2, Math.max(2, Math.round(3 * zoom)), Math.max(2, Math.round(3 * zoom)));
+      }
+      ctx.globalAlpha = 1;
       ctx.restore();
       return;
     }
@@ -877,6 +944,53 @@ export function drawCampStructure25D(
       ctx.closePath();
       ctx.fill();
     }
+  }
+  ctx.restore();
+}
+
+export function drawCampWallSegment25D(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  seg: CampWallSegment,
+  palisadeLevel: number,
+  zoom: number,
+  time: number,
+  assets: AssetManager = assetManager
+): void {
+  const targetH = (42 + palisadeLevel * 2) * zoom;
+  ctx.save();
+  const drew = assets.drawSprite25D(
+    ctx,
+    assets.resolveCampStructureSprite('palisade'),
+    sx,
+    sy,
+    targetH,
+    seg.x < 0
+  );
+  if (!drew) {
+    const w = 22 * zoom;
+    ctx.fillStyle = '#5a3b22';
+    ctx.fillRect(sx - w * 0.5, sy - targetH, w, targetH);
+    ctx.fillStyle = '#805736';
+    ctx.fillRect(sx - w * 0.5, sy - targetH, w * 0.4, targetH);
+  }
+  if (seg.hasTorch) {
+    const tp = Math.max(2, Math.round(2.2 * zoom));
+    const flick = Math.floor(time * 10 + seg.x) % 2;
+    const tx = Math.round(sx);
+    const ty = Math.round(sy - targetH * 0.88);
+    const glow = getLanternGlowCanvas();
+    if (glow) {
+      const r = 18 * zoom;
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(glow, tx - r, ty - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = '#c93b18';
+    ctx.fillRect(tx - tp, ty - tp * 2, tp * 2, tp * 2);
+    ctx.fillStyle = '#ffd466';
+    ctx.fillRect(tx - tp * 0.5, ty - tp * (2 + flick), tp, tp);
   }
   ctx.restore();
 }
