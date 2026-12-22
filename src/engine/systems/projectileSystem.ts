@@ -80,7 +80,10 @@ export const projectileSystem: SimulationSystem = {
 
       const landed = p.gravity > 0 && p.z <= 0;
       if (landed || p.life <= 0) {
-        if (p.splashRadius > 0 && (p.owner === 'companion' || p.owner === 'camp')) {
+        if (
+          p.splashRadius > 0 &&
+          (p.owner === 'companion' || p.owner === 'camp' || p.owner === 'player')
+        ) {
           detonateProjectileSplash(state, p, enemyGrid, 0);
         }
         state.projectiles.splice(i, 1);
@@ -103,7 +106,7 @@ export const projectileSystem: SimulationSystem = {
         continue;
       }
 
-      if (p.owner === 'companion' || p.owner === 'camp') {
+      if (p.owner === 'companion' || p.owner === 'camp' || p.owner === 'player') {
         if (p.gravity > 0 && p.z > 24) continue;
 
         let consumed = false;

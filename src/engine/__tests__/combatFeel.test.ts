@@ -200,18 +200,20 @@ describe('Phase 2A combat feel & role mechanics', () => {
     let normalDmg = 0;
     let focusedDmg = 0;
     onGameEvent(s2, 'onHit', (_st, payload) => {
-      if (payload.targetKind !== 'enemy') return;
+      if (payload.targetKind !== 'enemy' || payload.sourceId !== stUnfocused.id) return;
       if (s2.focusTargetId) focusedDmg += payload.finalDamage;
       else normalDmg += payload.finalDamage;
     });
     const e1 = createEnemyInstance('e1', 'brute', 'neutral', 5, 80, 120);
     s2.enemies = [e1];
+    s2.player.attackCooldown = 99;
     stepSimulation(s2, createEmptyInput(), FIXED_DT);
     // Advance projectiles to hit
     for (let i = 0; i < 30; i++) stepSimulation(s2, createEmptyInput(), FIXED_DT);
 
     s2.focusTargetId = e1.id;
     stUnfocused.attackCooldown = 0;
+    s2.player.attackCooldown = 99;
     s2.projectiles = [];
     stepSimulation(s2, createEmptyInput(), FIXED_DT);
     for (let i = 0; i < 30; i++) stepSimulation(s2, createEmptyInput(), FIXED_DT);
@@ -225,7 +227,9 @@ describe('Phase 2A combat feel & role mechanics', () => {
       sr.companions = [rng];
       let dmg = 0;
       onGameEvent(sr, 'onHit', (_st, payload) => {
-        if (payload.targetKind === 'enemy' && !payload.isDot) dmg += payload.finalDamage;
+        if (payload.targetKind === 'enemy' && !payload.isDot && payload.sourceId === rng.id) {
+          dmg += payload.finalDamage;
+        }
       });
       sr.enemies = [createEnemyInstance('er', 'brute', 'neutral', 5, dist, 120)];
       sr.enemies[0].attackCooldown = 99;

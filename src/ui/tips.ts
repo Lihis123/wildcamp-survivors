@@ -11,7 +11,7 @@ export interface OnboardingTip {
 export const ONBOARDING_TIPS: readonly OnboardingTip[] = [
   {
     id: 'day1_explore',
-    text: 'Daytime: Explore for Timber, berries, and elemental Shrines before Dusk. Press N to start Night early for +15% Burst.',
+    text: 'Daytime: Explore for Timber, berries, and Shrines — or press G (or click a pet) to send pets foraging across the map. Press N to start Night early for +15% Burst.',
     when: (s) => s.phase === 'DAY' && s.day === 1
   },
   {

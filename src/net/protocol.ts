@@ -69,6 +69,7 @@ export type CoopAction =
   | { type: 'buy_camp'; id: CampUpgradeId }
   | { type: 'repair_camp' }
   | { type: 'resolve_event'; optionId: string }
+  | { type: 'toggle_gather'; companionId?: string }
   | { type: 'continue_endless' }
   | { type: 'return_to_lobby' };
 
@@ -127,6 +128,7 @@ export interface NetPlayerSnapshot {
   dashTimer: number;
   dashCooldown: number;
   dashMaxCooldown: number;
+  attackAnim: number;
   downed: boolean;
   reviveProgress: number;
   connected: boolean;

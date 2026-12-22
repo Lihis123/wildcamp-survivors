@@ -306,6 +306,7 @@ export class CoopClient {
       input.recallPressed ||
       input.burstPressed ||
       input.dashPressed ||
+      input.gatherPressed ||
       input.startNightPressed;
     if (!hasDiscrete && now - this.lastInputSendTime < 50) return;
     this.lastInputSendTime = now;

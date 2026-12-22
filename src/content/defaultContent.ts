@@ -1960,44 +1960,93 @@ export function registerDefaultContent(): void {
   defineTrainer({
     id: 'ranger',
     name: 'Ranger',
-    description: '+10 starting Timber and +10% companion Move Speed.',
+    description: 'Auto-attack: piercing Hunting Arrow. +10 starting Timber and +10% companion Move Speed.',
     unlockCost: 0,
     accentColor: '#57b85f',
     startingTimber: 10,
-    modifiers: [{ source: 'trainer:ranger', stat: 'moveSpeed', mult: 1.1 }]
+    modifiers: [{ source: 'trainer:ranger', stat: 'moveSpeed', mult: 1.1 }],
+    autoAttack: {
+      name: 'Hunting Arrow',
+      element: 'neutral',
+      damage: 11,
+      cooldown: 0.68,
+      range: 260,
+      projectileSpeed: 580,
+      projectileRadius: 6,
+      pierce: 1,
+      projectileColor: '#c8f09c',
+      muzzleColor: '#9ee899'
+    }
   });
 
   defineTrainer({
     id: 'pyromancer',
     name: 'Pyromancer',
-    description: 'Starts with Ember Charm relic and +15 Essence.',
+    description: 'Auto-attack: burning Ember Bolt. Starts with Ember Charm relic and +15 Essence.',
     unlockCost: 40,
     accentColor: '#ef6c3f',
     startingEssence: 15,
-    startingRelics: ['ember_charm']
+    startingRelics: ['ember_charm'],
+    autoAttack: {
+      name: 'Ember Bolt',
+      element: 'fire',
+      damage: 13,
+      cooldown: 0.78,
+      range: 245,
+      projectileSpeed: 500,
+      projectileRadius: 7.5,
+      splashRadius: 34,
+      status: { id: 'burn', duration: 2.4, potencyMult: 0.25 },
+      projectileColor: '#ef6c3f',
+      muzzleColor: '#ffb07c'
+    }
   });
 
   defineTrainer({
     id: 'warden',
     name: 'Warden',
-    description: '+60 camp Max HP, +35 starting Shield, and -10% camp DMG taken.',
+    description: 'Auto-attack: slowing Stone Bolt. +60 camp Max HP, +35 starting Shield, and -10% camp DMG taken.',
     unlockCost: 50,
     accentColor: '#c48f5a',
     startingCampMaxHp: 60,
     startingCampShield: 35,
-    modifiers: [{ source: 'trainer:warden', stat: 'campDamageTaken', mult: 0.9 }]
+    modifiers: [{ source: 'trainer:warden', stat: 'campDamageTaken', mult: 0.9 }],
+    autoAttack: {
+      name: 'Stone Bolt',
+      element: 'earth',
+      damage: 16,
+      cooldown: 0.92,
+      range: 215,
+      projectileSpeed: 440,
+      projectileRadius: 8.5,
+      splashRadius: 38,
+      status: { id: 'slow', duration: 1.4 },
+      projectileColor: '#c48f5a',
+      muzzleColor: '#e8c499'
+    }
   });
 
   defineTrainer({
     id: 'tempest',
     name: 'Tempest',
-    description: '-20% Dash cooldown and +20% Burst charge gain.',
+    description: 'Auto-attack: rapid Spark Bolt. -20% Dash cooldown and +20% Burst charge gain.',
     unlockCost: 65,
     accentColor: '#f2c938',
     modifiers: [
       { source: 'trainer:tempest', stat: 'dashCooldown', mult: 0.8 },
       { source: 'trainer:tempest', stat: 'burstGain', mult: 1.2 }
-    ]
+    ],
+    autoAttack: {
+      name: 'Spark Bolt',
+      element: 'electric',
+      damage: 9,
+      cooldown: 0.5,
+      range: 245,
+      projectileSpeed: 640,
+      projectileRadius: 6,
+      projectileColor: '#f2c938',
+      muzzleColor: '#fff08a'
+    }
   });
 
   // ---- Meta Perks ----

@@ -94,6 +94,7 @@ export function buildDynamicSnapshot(
     dashTimer: r2(p.dashTimer),
     dashCooldown: r2(p.dashCooldown),
     dashMaxCooldown: r2(p.dashMaxCooldown),
+    attackAnim: r2(p.attackAnim ?? 0),
     downed: Boolean(p.downed),
     reviveProgress: r2(p.reviveProgress ?? 0),
     connected: p.connected !== false,
@@ -122,6 +123,7 @@ export function buildDynamicSnapshot(
     hitFlash: r2(c.hitFlash),
     attackAnim: r2(c.attackAnim),
     reviveTimer: r2(c.reviveTimer),
+    gathering: Boolean(c.gathering),
     statuses: c.statuses.map((s) => ({ ...s, remaining: r2(s.remaining) }))
   }));
 

@@ -38,7 +38,8 @@ import {
   resolveDayEventOption,
   skipMorningDraft,
   startRun,
-  stepSimulation
+  stepSimulation,
+  toggleCompanionGather
 } from './engine/simulation';
 import type { GamePhase } from './engine/types';
 import { InputManager } from './input/inputManager';
@@ -518,6 +519,16 @@ const hud = new HudController({
   onDash: () => input.triggerDash(),
   onRecall: () => input.triggerRecall(),
   onBurst: () => input.triggerBurst(),
+  onGatherAll: () => input.triggerGather(),
+  onTogglePetGather: (companionId) => {
+    if (state.phase !== 'DAY') return;
+    soundEngine.playUiClick();
+    if (coopActive) {
+      coopClient.sendAction({ type: 'toggle_gather', companionId });
+    } else {
+      toggleCompanionGather(state, companionId);
+    }
+  },
   onDismissTip: (tipId) => {
     dismissTip(settings, tipId);
     saveSettings(settings);

@@ -274,6 +274,7 @@ export function createCompanionInstance(
     hitFlash: 0,
     attackAnim: 0,
     targetId: null,
+    gathering: false,
     statuses: []
   };
 }

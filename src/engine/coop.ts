@@ -45,6 +45,8 @@ export function createCoopPlayerState(
     dashMaxCooldown: 2.4,
     dashDirX: 1,
     dashDirY: 0,
+    attackCooldown: 0.25,
+    attackAnim: 0,
     statuses: [],
     downed: false,
     reviveProgress: 0,

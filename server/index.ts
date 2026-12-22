@@ -19,7 +19,9 @@ import {
   resolveDayEventOption,
   skipMorningDraftForPlayer,
   startRun,
-  stepSimulation
+  stepSimulation,
+  toggleAllCompanionsGather,
+  toggleCompanionGather
 } from '../src/engine/simulation';
 import type { FloatingText, GameState, InputState, VisualEffect } from '../src/engine/types';
 import {
@@ -344,6 +346,7 @@ export class GameRoom extends DurableObject<Env> {
             recallPressed: inp.recallPressed,
             burstPressed: inp.burstPressed,
             dashPressed: inp.dashPressed,
+            gatherPressed: inp.gatherPressed,
             startNightPressed: inp.startNightPressed
           };
           // Clear one-shot edge triggers after first substep
@@ -351,6 +354,7 @@ export class GameRoom extends DurableObject<Env> {
           inp.recallPressed = false;
           inp.burstPressed = false;
           inp.dashPressed = false;
+          inp.gatherPressed = false;
           inp.startNightPressed = false;
         } else {
           inputsByPlayer[pid] = {
@@ -360,6 +364,7 @@ export class GameRoom extends DurableObject<Env> {
             recallPressed: false,
             burstPressed: false,
             dashPressed: false,
+            gatherPressed: false,
             startNightPressed: false
           };
         }
@@ -586,6 +591,7 @@ export class GameRoom extends DurableObject<Env> {
         recallPressed: prev.recallPressed || Boolean(inc.recallPressed),
         burstPressed: prev.burstPressed || Boolean(inc.burstPressed),
         dashPressed: prev.dashPressed || Boolean(inc.dashPressed),
+        gatherPressed: prev.gatherPressed || Boolean(inc.gatherPressed),
         startNightPressed: prev.startNightPressed || Boolean(inc.startNightPressed)
       });
       return;
@@ -638,6 +644,11 @@ export class GameRoom extends DurableObject<Env> {
         ) {
           changed = resolveDayEventOption(state, action.optionId);
         }
+        break;
+      case 'toggle_gather':
+        changed = action.companionId
+          ? toggleCompanionGather(state, action.companionId, playerId)
+          : toggleAllCompanionsGather(state, playerId);
         break;
       case 'continue_endless':
         if (playerId === room.hostId) {

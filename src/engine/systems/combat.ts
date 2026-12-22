@@ -1,4 +1,5 @@
 import { executeEffects, type AbilityRuntimeOps } from '../abilities';
+import { getTrainerDef, type TrainerAttackDef } from '../../content/index';
 import { damageCamp } from '../camp';
 import { computeCompanionStats, getSpeciesById } from '../companions';
 import { getAlivePlayers, getPlayerCompanions, syncPrimaryPlayerBurst } from '../coop';
@@ -9,6 +10,7 @@ import {
   acquireEffect,
   acquireFloatingText,
   acquireParticle,
+  acquireProjectile,
   releaseFloatingText,
   releaseParticle
 } from '../pool';
@@ -28,6 +30,20 @@ import type {
 export const MAX_FLOATING_TEXTS = 70;
 export const MAX_PARTICLES = 180;
 export const MAX_HITSTOP = 0.09;
+export const PLAYER_ATTACK_ANIM_DURATION = 0.18;
+
+export const DEFAULT_TRAINER_ATTACK: TrainerAttackDef = {
+  name: 'Hunting Arrow',
+  element: 'neutral',
+  damage: 11,
+  cooldown: 0.68,
+  range: 260,
+  projectileSpeed: 580,
+  projectileRadius: 6,
+  pierce: 1,
+  projectileColor: '#c8f09c',
+  muzzleColor: '#9ee899'
+};
 
 export interface FloatingTextOptions {
   priority?: 'low' | 'normal' | 'high';
@@ -510,6 +526,75 @@ export function executeCompanionAttack(
       );
     }
   }
+}
+
+export function executePlayerAutoAttack(
+  state: GameState,
+  player: PlayerState,
+  target: EnemyInstance,
+  mods?: readonly Modifier[]
+): void {
+  const trainerDef = getTrainerDef(player.trainerId ?? state.trainerId);
+  const atk = trainerDef?.autoAttack ?? DEFAULT_TRAINER_ATTACK;
+  const activeMods = mods ?? collectActiveModifiers(state);
+  const modCtx = { element: atk.element, tags: ['trainer', atk.element] };
+  const dayScale = 1 + (Math.max(1, state.day) - 1) * 0.08;
+  const dmg = Math.max(1, computeStat(atk.damage * dayScale, 'damage', activeMods, modCtx));
+  const atkSpd = Math.max(0.25, computeStat(1, 'attackSpeed', activeMods, modCtx));
+  const baseCd = computeStat(atk.cooldown, 'cooldown', activeMods, modCtx);
+  const effectiveRange = Math.max(80, computeStat(atk.range, 'range', activeMods, modCtx));
+
+  player.attackCooldown = Math.max(0.22, baseCd / atkSpd);
+  player.attackAnim = PLAYER_ATTACK_ANIM_DURATION;
+
+  const angle = Math.atan2(target.y - player.y, target.x - player.x);
+  if (Math.hypot(player.vx, player.vy) <= 8) {
+    player.facing = angle;
+  }
+
+  const spawnX = player.x + Math.cos(angle) * player.radius * 0.7;
+  const spawnY = player.y + Math.sin(angle) * player.radius * 0.7;
+  const spawnZ = player.z + 20;
+  const life = Math.max(0.35, (effectiveRange + 70) / atk.projectileSpeed);
+
+  state.projectiles.push(
+    acquireProjectile({
+      id: `proj-${state.nextEntityId++}`,
+      owner: 'player',
+      sourceId: player.id ?? 'player',
+      element: atk.element,
+      x: spawnX,
+      y: spawnY,
+      z: spawnZ,
+      vx: Math.cos(angle) * atk.projectileSpeed,
+      vy: Math.sin(angle) * atk.projectileSpeed,
+      vz: 0,
+      gravity: 0,
+      radius: atk.projectileRadius,
+      damage: dmg,
+      pierce: atk.pierce ?? 0,
+      hitIds: [],
+      life,
+      maxLife: life,
+      splashRadius: atk.splashRadius ?? 0,
+      statusSpec: atk.status,
+      color: atk.projectileColor
+    })
+  );
+
+  state.effects.push(
+    acquireEffect({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'ring',
+      x: spawnX,
+      y: spawnY,
+      z: spawnZ,
+      color: atk.muzzleColor ?? atk.projectileColor,
+      radius: 14,
+      life: 0.14,
+      maxLife: 0.14
+    })
+  );
 }
 
 export function triggerSynergyBurst(

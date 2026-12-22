@@ -225,6 +225,21 @@ export interface BossDef extends EnemyDef {
   phase2Threshold?: number;
 }
 
+export interface TrainerAttackDef {
+  name: string;
+  element: ElementType;
+  damage: number;
+  cooldown: number;
+  range: number;
+  projectileSpeed: number;
+  projectileRadius: number;
+  projectileColor: string;
+  pierce?: number;
+  splashRadius?: number;
+  status?: StatusSpec;
+  muzzleColor?: string;
+}
+
 export interface TrainerDef {
   id: TrainerId;
   name: string;
@@ -238,6 +253,7 @@ export interface TrainerDef {
   startingPlayerMaxHp?: number;
   startingRelics?: readonly RelicId[];
   modifiers?: readonly Modifier[];
+  autoAttack?: TrainerAttackDef;
   sprite?: SpriteAssetSpec;
   portrait?: string;
   icon?: string;
@@ -822,6 +838,29 @@ export class ContentRegistry {
           if (!this.relics.has(rid)) {
             errors.push(`Trainer "${tr.id}" startingRelics references unknown relic "${rid}"`);
           }
+        }
+      }
+      if (tr.autoAttack) {
+        const atk = tr.autoAttack;
+        if (
+          !Number.isFinite(atk.damage) ||
+          atk.damage <= 0 ||
+          !Number.isFinite(atk.cooldown) ||
+          atk.cooldown <= 0 ||
+          !Number.isFinite(atk.range) ||
+          atk.range <= 0 ||
+          !Number.isFinite(atk.projectileSpeed) ||
+          atk.projectileSpeed <= 0 ||
+          !Number.isFinite(atk.projectileRadius) ||
+          atk.projectileRadius <= 0
+        ) {
+          errors.push(`Trainer "${tr.id}" autoAttack has non-positive stats`);
+        }
+        if (!this.elements.has(atk.element)) {
+          errors.push(`Trainer "${tr.id}" autoAttack references unknown element "${atk.element}"`);
+        }
+        if (atk.status?.id && !this.statuses.has(atk.status.id)) {
+          errors.push(`Trainer "${tr.id}" autoAttack references unknown status "${atk.status.id}"`);
         }
       }
     }

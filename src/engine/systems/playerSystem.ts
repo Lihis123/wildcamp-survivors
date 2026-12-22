@@ -1,18 +1,27 @@
+import { getTrainerDef } from '../../content/index';
 import {
   COOP_REVIVE_DURATION,
   COOP_REVIVE_RADIUS,
   getAlivePlayers,
   getAllPlayers,
   getConnectedPlayers,
+  getPlayerCompanions,
   grantBurstToPlayers
 } from '../coop';
 import { emitGameEvent } from '../events';
 import { computeStat } from '../modifiers';
 import { acquireEffect } from '../pool';
-import { getStatusMoveSpeedMultiplier, tickStatuses } from '../statuses';
+import { getStatusMoveSpeedMultiplier, isActionPrevented, tickStatuses } from '../statuses';
 import type { EnemyInstance, InputState } from '../types';
 import { resolveCircleCollisions } from './collision';
-import { addFloatingText, spawnBurstParticles, triggerSynergyBurst } from './combat';
+import {
+  DEFAULT_TRAINER_ATTACK,
+  addFloatingText,
+  executePlayerAutoAttack,
+  spawnBurstParticles,
+  triggerSynergyBurst
+} from './combat';
+import { toggleAllCompanionsGather } from './companionSystem';
 import { enterDusk } from './phaseSystem';
 import type { SimulationSystem } from './types';
 
@@ -28,6 +37,7 @@ const EMPTY_PLAYER_INPUT: InputState = {
   recallPressed: false,
   burstPressed: false,
   dashPressed: false,
+  gatherPressed: false,
   startNightPressed: false
 };
 
@@ -48,6 +58,8 @@ export const playerSystem: SimulationSystem = {
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
       if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
       if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
+      if ((p.attackCooldown ?? 0) > 0) p.attackCooldown = Math.max(0, (p.attackCooldown ?? 0) - dt);
+      if ((p.attackAnim ?? 0) > 0) p.attackAnim = Math.max(0, (p.attackAnim ?? 0) - dt);
 
       // Co-op downed & teammate revive mechanic
       if (state.coopMode && (p.downed || p.hp <= 0)) {
@@ -256,11 +268,22 @@ export const playerSystem: SimulationSystem = {
         }
       }
 
+      if (input.gatherPressed && state.phase === 'DAY' && p.hp > 0 && !p.downed) {
+        toggleAllCompanionsGather(state, p.id);
+      }
+
       if (input.recallPressed) {
+        const ownedComps = getPlayerCompanions(state, p.id);
+        const anyGathering = ownedComps.some((c) => !c.fainted && Boolean(c.gathering));
         const hasTarget = state.coopMode
-          ? Boolean(p.rallyPoint || p.focusTargetId)
-          : state.rallyPoint !== null || state.focusTargetId !== null;
+          ? Boolean(p.rallyPoint || p.focusTargetId || anyGathering)
+          : state.rallyPoint !== null || state.focusTargetId !== null || anyGathering;
         if (hasTarget) {
+          if (anyGathering) {
+            for (const c of ownedComps) {
+              c.gathering = false;
+            }
+          }
           if (state.coopMode) {
             p.rallyPoint = null;
             p.focusTargetId = null;
@@ -285,6 +308,43 @@ export const playerSystem: SimulationSystem = {
               maxLife: 0.35
             })
           );
+        }
+      }
+
+      // Class-flavored Trainer auto-attack
+      if (
+        (state.phase === 'DAY' || state.phase === 'NIGHT') &&
+        state.enemies.length > 0 &&
+        p.hp > 0 &&
+        !p.downed &&
+        p.dashTimer <= 0 &&
+        !isActionPrevented(p) &&
+        (p.attackCooldown ?? 0) <= 0
+      ) {
+        const atk = getTrainerDef(p.trainerId ?? state.trainerId)?.autoAttack ?? DEFAULT_TRAINER_ATTACK;
+        const effectiveRange = Math.max(
+          80,
+          computeStat(atk.range, 'range', mods, { element: atk.element, tags: ['trainer', atk.element] })
+        );
+        const focusId = state.coopMode ? p.focusTargetId : state.focusTargetId;
+        const candidates = enemyGrid.queryRadius(p.x, p.y, effectiveRange + 40);
+        let bestTarget: EnemyInstance | null = null;
+        let bestDist = Infinity;
+        for (const e of candidates) {
+          if (e.hp <= 0) continue;
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d > effectiveRange + e.radius) continue;
+          if (focusId && e.id === focusId) {
+            bestTarget = e;
+            break;
+          }
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = e;
+          }
+        }
+        if (bestTarget) {
+          executePlayerAutoAttack(state, p, bestTarget, mods);
         }
       }
 

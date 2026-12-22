@@ -129,6 +129,7 @@ export function deserializeRun(rawJson: string): GameState | null {
         return null;
       }
       if (!Array.isArray(c.statuses)) c.statuses = [];
+      if (typeof c.gathering !== 'boolean') c.gathering = false;
     }
 
     // Filter out any unknown relics gracefully (supports removing deprecated packs)
@@ -179,7 +180,15 @@ export function deserializeRun(rawJson: string): GameState | null {
     if (typeof candidate.player.dashMaxCooldown !== 'number') candidate.player.dashMaxCooldown = 2.4;
     if (typeof candidate.player.dashDirX !== 'number') candidate.player.dashDirX = 1;
     if (typeof candidate.player.dashDirY !== 'number') candidate.player.dashDirY = 0;
+    if (typeof candidate.player.attackCooldown !== 'number') candidate.player.attackCooldown = 0;
+    if (typeof candidate.player.attackAnim !== 'number') candidate.player.attackAnim = 0;
     if (!Array.isArray(candidate.player.statuses)) candidate.player.statuses = [];
+    if (Array.isArray(candidate.players)) {
+      for (const pl of candidate.players) {
+        if (typeof pl.attackCooldown !== 'number') pl.attackCooldown = 0;
+        if (typeof pl.attackAnim !== 'number') pl.attackAnim = 0;
+      }
+    }
 
     // Ensure biome exists (fallback to default biome def if removed)
     const biome = getBiomeDef(candidate.map.biome);

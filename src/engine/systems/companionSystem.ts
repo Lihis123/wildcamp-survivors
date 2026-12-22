@@ -1,20 +1,141 @@
 import { computeCompanionStats, getSpeciesById } from '../companions';
-import { getAlivePlayers, getAllPlayers, getPlayerById } from '../coop';
+import { getAlivePlayers, getAllPlayers, getPlayerById, getPlayerCompanions } from '../coop';
 import { getElementMultiplier } from '../elements';
 import { emitGameEvent } from '../events';
+import { findNavWaypoint } from '../mapGen';
 import { computeStat } from '../modifiers';
+import { acquireEffect } from '../pool';
 import {
   getStatusMoveSpeedMultiplier,
   isActionPrevented,
   tickStatuses
 } from '../statuses';
 import type { CompanionInstance, EnemyInstance, GameState, Pickup, PlayerState, Vec2 } from '../types';
-import { applyObstacleAvoidance, resolveCircleCollisions } from './collision';
+import { applyObstacleAvoidance, hasObstacleLineOfSight, resolveCircleCollisions } from './collision';
 import { addFloatingText, executeCompanionAttack } from './combat';
 import type { SimulationSystem } from './types';
 
 export const COMPANION_PICKUP_ANCHOR_RADIUS = 240;
 export const COMPANION_PICKUP_SELF_RADIUS = 135;
+export const COMPANION_GATHER_SPEED_MULT = 1.2;
+export const COMPANION_GATHER_SELF_DEFENSE_RADIUS = 170;
+
+export function clearAllCompanionGathering(state: GameState): void {
+  for (let i = 0; i < state.companions.length; i++) {
+    state.companions[i].gathering = false;
+  }
+}
+
+export function toggleCompanionGather(
+  state: GameState,
+  companionId: string,
+  ownerId?: string
+): boolean {
+  if (state.phase !== 'DAY') return false;
+  const comp = state.companions.find((c) => c.id === companionId);
+  if (!comp || comp.fainted) return false;
+  if (state.coopMode && ownerId && comp.ownerId !== ownerId) return false;
+
+  const owner = getCompanionOwner(state, comp);
+  if (owner.downed || owner.hp <= 0) return false;
+
+  if (!comp.gathering) {
+    const hasPickups = state.map.pickups.some((p) => !p.collected);
+    if (!hasPickups) return false;
+    comp.gathering = true;
+    state.effects.push(
+      acquireEffect({
+        id: `fx-${state.nextEntityId++}`,
+        kind: 'ring',
+        x: comp.x,
+        y: comp.y,
+        z: 4,
+        color: '#9ee899',
+        radius: 36,
+        life: 0.3,
+        maxLife: 0.3
+      })
+    );
+    addFloatingText(state, 'GATHERING!', comp.x, comp.y, comp.height + 18, '#9effa8', 0.95, 0.85, {
+      priority: 'normal'
+    });
+  } else {
+    comp.gathering = false;
+    state.effects.push(
+      acquireEffect({
+        id: `fx-${state.nextEntityId++}`,
+        kind: 'ring',
+        x: comp.x,
+        y: comp.y,
+        z: 4,
+        color: '#80d8ff',
+        radius: 32,
+        life: 0.28,
+        maxLife: 0.28
+      })
+    );
+    addFloatingText(state, 'RETURNING!', comp.x, comp.y, comp.height + 18, '#9ad8ff', 0.9, 0.8, {
+      priority: 'normal'
+    });
+  }
+  return true;
+}
+
+export function toggleAllCompanionsGather(state: GameState, ownerId?: string): boolean {
+  if (state.phase !== 'DAY') return false;
+  const owner = (ownerId ? getPlayerById(state, ownerId) : undefined) ?? state.player;
+  if (owner.downed || owner.hp <= 0) return false;
+
+  const eligible = getPlayerCompanions(state, ownerId).filter((c) => !c.fainted);
+  if (eligible.length === 0) return false;
+
+  const toSend = eligible.filter((c) => !c.gathering);
+  if (toSend.length > 0) {
+    const hasPickups = state.map.pickups.some((p) => !p.collected);
+    if (!hasPickups) return false;
+    for (const c of toSend) {
+      c.gathering = true;
+      state.effects.push(
+        acquireEffect({
+          id: `fx-${state.nextEntityId++}`,
+          kind: 'ring',
+          x: c.x,
+          y: c.y,
+          z: 4,
+          color: '#9ee899',
+          radius: 36,
+          life: 0.3,
+          maxLife: 0.3
+        })
+      );
+    }
+    addFloatingText(state, 'GATHERING!', owner.x, owner.y, owner.height + 24, '#9effa8', 1.05, 0.95, {
+      priority: 'normal'
+    });
+    return true;
+  }
+
+  for (const c of eligible) {
+    c.gathering = false;
+  }
+  state.effects.push(
+    acquireEffect({
+      id: `fx-${state.nextEntityId++}`,
+      kind: 'ring',
+      x: owner.x,
+      y: owner.y,
+      z: 4,
+      color: '#80d8ff',
+      radius: 56,
+      life: 0.32,
+      maxLife: 0.32
+    })
+  );
+  addFloatingText(state, 'RECALLED!', owner.x, owner.y, owner.height + 24, '#9ad8ff', 1.0, 0.85, {
+    priority: 'normal'
+  });
+  return true;
+}
 
 function getCompanionOwner(state: GameState, comp: CompanionInstance): PlayerState {
   if (state.coopMode && comp.ownerId) {
@@ -51,14 +172,19 @@ function assignCompanionPickupTargets(
   for (let i = 0; i < activeCount; i++) {
     const comp = state.companions[i];
     if (comp.fainted || combatTargets[i] !== null) continue;
+    const isForaging = Boolean(comp.gathering && state.phase === 'DAY');
     const anchor = anchors[i];
     for (let j = 0; j < state.map.pickups.length; j++) {
       const p = state.map.pickups[j];
       if (p.collected) continue;
-      const dAnchor = Math.hypot(p.x - anchor.x, p.y - anchor.y);
       const dComp = Math.hypot(p.x - comp.x, p.y - comp.y);
-      if (dAnchor <= COMPANION_PICKUP_ANCHOR_RADIUS || dComp <= COMPANION_PICKUP_SELF_RADIUS) {
+      if (isForaging) {
         pairs.push({ compIdx: i, pickupIdx: j, dist: dComp });
+      } else {
+        const dAnchor = Math.hypot(p.x - anchor.x, p.y - anchor.y);
+        if (dAnchor <= COMPANION_PICKUP_ANCHOR_RADIUS || dComp <= COMPANION_PICKUP_SELF_RADIUS) {
+          pairs.push({ compIdx: i, pickupIdx: j, dist: dComp });
+        }
       }
     }
   }
@@ -82,6 +208,34 @@ export const companionSystem: SimulationSystem = {
     const activeCount = state.companions.length;
     const reviveRate = Math.max(0.1, computeStat(1, 'reviveSpeed', mods));
     const alivePlayers = getAlivePlayers(state);
+
+    if (state.phase !== 'DAY') {
+      clearAllCompanionGathering(state);
+    } else {
+      const hasUncollectedPickups = state.map.pickups.some((p) => !p.collected);
+      if (!hasUncollectedPickups) {
+        let clearedAny = false;
+        for (let i = 0; i < activeCount; i++) {
+          if (state.companions[i].gathering) {
+            state.companions[i].gathering = false;
+            clearedAny = true;
+          }
+        }
+        if (clearedAny) {
+          addFloatingText(
+            state,
+            'ALL GATHERED!',
+            state.player.x,
+            state.player.y,
+            state.player.height + 26,
+            '#9effa8',
+            1.1,
+            1.2,
+            { priority: 'high' }
+          );
+        }
+      }
+    }
 
     // Clear stale focus targets if dead or missing
     if (state.focusTargetId) {
@@ -111,8 +265,13 @@ export const companionSystem: SimulationSystem = {
       for (let i = 0; i < activeCount; i++) {
         const comp = state.companions[i];
         if (comp.fainted) continue;
-        const anchor = anchors[i];
-        const engageRadius = hasRallyFlags[i] ? 340 : 410;
+        const isForaging = Boolean(comp.gathering && state.phase === 'DAY');
+        const anchor = isForaging ? { x: comp.x, y: comp.y } : anchors[i];
+        const engageRadius = isForaging
+          ? COMPANION_GATHER_SELF_DEFENSE_RADIUS
+          : hasRallyFlags[i]
+            ? 340
+            : 410;
         const nearby = enemyGrid.queryRadius(anchor.x, anchor.y, engageRadius);
         const owner = getCompanionOwner(state, comp);
         const focusId = state.coopMode ? owner.focusTargetId : state.focusTargetId;
@@ -176,6 +335,7 @@ export const companionSystem: SimulationSystem = {
       if (comp.attackCooldown > 0) comp.attackCooldown = Math.max(0, comp.attackCooldown - dt);
 
       if (comp.fainted) {
+        comp.gathering = false;
         if (comp.statuses.length > 0) comp.statuses.length = 0;
         const reviverNear = alivePlayers.some((pl) => Math.hypot(pl.x - comp.x, pl.y - comp.y) < 64);
         if (reviverNear) {
@@ -234,9 +394,11 @@ export const companionSystem: SimulationSystem = {
       comp.targetId = target ? target.id : null;
       let moveX = 0;
       let moveY = 0;
+      const isForagingMove = Boolean(comp.gathering && state.phase === 'DAY' && !target);
       const moveSpeed =
         Math.max(40, computeStat(stats.moveSpeed, 'moveSpeed', mods, modCtx)) *
-        getStatusMoveSpeedMultiplier(comp);
+        getStatusMoveSpeedMultiplier(comp) *
+        (isForagingMove ? COMPANION_GATHER_SPEED_MULT : 1);
       const effectiveRange = Math.max(40, computeStat(stats.range, 'range', mods, modCtx));
 
       if (target) {
@@ -258,8 +420,36 @@ export const companionSystem: SimulationSystem = {
           moveY = dy / dist;
         }
       } else if (pickupTarget) {
-        const dx = pickupTarget.x - comp.x;
-        const dy = pickupTarget.y - comp.y;
+        const ignorePonds = species.hoverZ > 0;
+        let goalX = pickupTarget.x;
+        let goalY = pickupTarget.y;
+        if (
+          comp.gathering &&
+          state.map.obstacles.length > 0 &&
+          !hasObstacleLineOfSight(
+            state,
+            comp.x,
+            comp.y,
+            pickupTarget.x,
+            pickupTarget.y,
+            comp.radius + 4,
+            ignorePonds
+          )
+        ) {
+          const wp = findNavWaypoint(
+            state.map.navGrid,
+            comp.x,
+            comp.y,
+            pickupTarget.x,
+            pickupTarget.y
+          );
+          if (wp) {
+            goalX = wp.x;
+            goalY = wp.y;
+          }
+        }
+        const dx = goalX - comp.x;
+        const dy = goalY - comp.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 1) {
           const steered = applyObstacleAvoidance(
@@ -267,19 +457,50 @@ export const companionSystem: SimulationSystem = {
             comp,
             dx / dist,
             dy / dist,
-            species.hoverZ > 0
+            ignorePonds
           );
           moveX = steered.x;
           moveY = steered.y;
         }
       } else {
-        const dx = homeX - comp.x;
-        const dy = homeY - comp.y;
-        const dist = Math.hypot(dx, dy);
+        const dxHome = homeX - comp.x;
+        const dyHome = homeY - comp.y;
+        const dist = Math.hypot(dxHome, dyHome);
         if (dist > 14) {
-          const pull = Math.min(1, dist / 60);
-          moveX = (dx / dist) * pull;
-          moveY = (dy / dist) * pull;
+          const ignorePonds = species.hoverZ > 0;
+          let goalX = homeX;
+          let goalY = homeY;
+          if (
+            dist > 140 &&
+            state.map.obstacles.length > 0 &&
+            !hasObstacleLineOfSight(
+              state,
+              comp.x,
+              comp.y,
+              homeX,
+              homeY,
+              comp.radius + 4,
+              ignorePonds
+            )
+          ) {
+            const wp = findNavWaypoint(state.map.navGrid, comp.x, comp.y, homeX, homeY);
+            if (wp) {
+              goalX = wp.x;
+              goalY = wp.y;
+            }
+          }
+          const dx = goalX - comp.x;
+          const dy = goalY - comp.y;
+          const dGoal = Math.hypot(dx, dy);
+          if (dGoal > 1) {
+            const pull = Math.min(1, dist / 60);
+            const steered =
+              dist > 140
+                ? applyObstacleAvoidance(state, comp, dx / dGoal, dy / dGoal, ignorePonds)
+                : { x: dx / dGoal, y: dy / dGoal };
+            moveX = steered.x * pull;
+            moveY = steered.y * pull;
+          }
         }
       }
 

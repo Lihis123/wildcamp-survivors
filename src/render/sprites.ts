@@ -1334,6 +1334,19 @@ export function drawCompanion25D(
     ctx.stroke();
   }
 
+  // Daytime foraging dashed emerald-gold ring
+  if (comp.gathering && !comp.fainted) {
+    const pulse = reducedMotion ? 1 : 1 + Math.sin(time * 5.5) * 0.08;
+    ctx.save();
+    ctx.strokeStyle = '#8ff0a4';
+    ctx.lineWidth = Math.max(1.6, 2.4 * zoom);
+    ctx.setLineDash([5 * zoom, 4 * zoom]);
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, r * 1.52 * pulse, r * 1.52 * pulse * GROUND_TILT, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Stage 2/3 ground aura ellipse
   if (comp.stage >= 2 && !comp.fainted) {
     ctx.strokeStyle = comp.stage === 3 ? '#ffe066' : meta.light;
@@ -1435,6 +1448,23 @@ export function drawCompanion25D(
     ctx.beginPath();
     ctx.arc(sx + ox, starY, 2.6 * zoom, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Foraging diamond pip above head when dispatched to gather
+  if (comp.gathering && !comp.fainted) {
+    const pipY = starY - 9 * zoom;
+    const pipR = 4.2 * zoom;
+    ctx.fillStyle = '#8ff0a4';
+    ctx.strokeStyle = '#183822';
+    ctx.lineWidth = Math.max(1, 1.4 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(sx, pipY - pipR);
+    ctx.lineTo(sx + pipR, pipY);
+    ctx.lineTo(sx, pipY + pipR);
+    ctx.lineTo(sx - pipR, pipY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 
   if (comp.fainted && comp.reviveTimer > 0) {
@@ -1678,6 +1708,30 @@ export function drawProjectile(
 ): void {
   const r = p.radius * zoom;
   ctx.save();
+  if (p.owner === 'player') {
+    const ang = Math.atan2(p.vy * GROUND_TILT, p.vx);
+    ctx.translate(sx, sy);
+    ctx.rotate(ang);
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(-r * 2.5, 0);
+    ctx.lineTo(0, -r * 0.65);
+    ctx.lineTo(0, r * 0.65);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.ellipse(r * 0.35, 0, r * 1.15, r * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(r * 0.55, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = p.color;
   ctx.beginPath();
   ctx.arc(sx, sy, r, 0, Math.PI * 2);

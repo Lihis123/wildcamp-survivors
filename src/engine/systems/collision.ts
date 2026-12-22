@@ -84,3 +84,37 @@ export function applyObstacleAvoidance(
 
   return { x: steerX, y: steerY };
 }
+
+export function hasObstacleLineOfSight(
+  state: GameState,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  clearanceRadius: number,
+  ignorePonds: boolean
+): boolean {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-6) return true;
+
+  const isBlocked = (cx: number, cy: number, radius: number): boolean => {
+    const dot = (cx - ax) * abx + (cy - ay) * aby;
+    if (dot <= 0) return false;
+    const t = Math.max(0, Math.min(1, dot / lenSq));
+    const px = ax + t * abx;
+    const py = ay + t * aby;
+    return Math.hypot(cx - px, cy - py) < radius + clearanceRadius;
+  };
+
+  for (const s of state.camp.structures) {
+    if (!s.solid) continue;
+    if (isBlocked(s.x, s.y, s.radius)) return false;
+  }
+  for (const obs of state.map.obstacles) {
+    if (ignorePonds && obs.kind === 'pond') continue;
+    if (isBlocked(obs.x, obs.y, obs.radius)) return false;
+  }
+  return true;
+}

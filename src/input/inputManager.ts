@@ -32,6 +32,7 @@ export class InputManager {
   private pendingRecall = false;
   private pendingBurst = false;
   private pendingDash = false;
+  private pendingGather = false;
   private pendingStartNight = false;
 
   constructor(
@@ -73,6 +74,7 @@ export class InputManager {
     this.pendingRecall = false;
     this.pendingBurst = false;
     this.pendingDash = false;
+    this.pendingGather = false;
     this.pendingStartNight = false;
   }
 
@@ -86,6 +88,10 @@ export class InputManager {
 
   triggerRecall(): void {
     this.pendingRecall = true;
+  }
+
+  triggerGather(): void {
+    this.pendingGather = true;
   }
 
   triggerStartNight(): void {
@@ -135,6 +141,7 @@ export class InputManager {
       recallPressed: this.pendingRecall,
       burstPressed: this.pendingBurst,
       dashPressed: this.pendingDash,
+      gatherPressed: this.pendingGather,
       startNightPressed: this.pendingStartNight
     };
 
@@ -142,6 +149,7 @@ export class InputManager {
     this.pendingRecall = false;
     this.pendingBurst = false;
     this.pendingDash = false;
+    this.pendingGather = false;
     this.pendingStartNight = false;
     return state;
   }
@@ -174,6 +182,8 @@ export class InputManager {
       this.pendingDash = true;
     } else if (code === 'KeyR' || code === 'KeyQ') {
       this.pendingRecall = true;
+    } else if (code === 'KeyG') {
+      this.pendingGather = true;
     } else if (code === 'KeyN') {
       this.pendingStartNight = true;
     } else if (code === 'KeyC' || code === 'KeyU') {

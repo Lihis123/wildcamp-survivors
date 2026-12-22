@@ -2118,3 +2118,80 @@ dialog.modal {
     max-inline-size: calc(100% - 12.6rem);
   }
 }
+
+/* Daytime pet foraging controls & interactive party slots */
+.btn-gather {
+  background: linear-gradient(180deg, #3c6e47 0%, #24472c 100%);
+  border-color: #7cc98c;
+  font-size: 0.78rem;
+}
+
+.btn-gather[hidden] {
+  display: none;
+}
+
+.btn-gather.is-active {
+  border-color: #ffe066;
+  box-shadow: 0 0 12px rgba(143, 240, 164, 0.45);
+}
+
+.btn-gather:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+button.party-slot {
+  position: relative;
+  appearance: none;
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  cursor: default;
+}
+
+button.party-slot:disabled {
+  opacity: 1;
+}
+
+button.party-slot.is-fainted,
+button.party-slot.is-fainted:disabled {
+  opacity: 0.55;
+}
+
+button.party-slot.can-gather {
+  cursor: pointer;
+}
+
+button.party-slot.can-gather:hover {
+  background: linear-gradient(180deg, #3c342e 0%, #26211e 100%);
+}
+
+button.party-slot.is-gathering {
+  border-color: #8ff0a4;
+  box-shadow:
+    inset 0 1px 0 rgba(200, 255, 215, 0.25),
+    0 0 10px rgba(143, 240, 164, 0.42);
+}
+
+button.party-slot:focus-visible,
+.btn-gather:focus-visible {
+  outline: 2px solid #ffe066;
+  outline-offset: 2px;
+}
+
+.party-gather-badge {
+  align-self: flex-start;
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  padding: 0.06rem 0.3rem;
+  border-radius: 3px;
+  background: rgba(63, 181, 93, 0.28);
+  border: 1px solid #8ff0a4;
+  color: #b7ffd0;
+  line-height: 1.15;
+}
+
+.party-gather-badge[hidden] {
+  display: none;
+}

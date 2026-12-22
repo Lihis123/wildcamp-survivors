@@ -14,6 +14,7 @@ import { releaseProjectile } from '../pool';
 import { hashSeed, mulberry32 } from '../rng';
 import type { GameState } from '../types';
 import { addFloatingText } from './combat';
+import { clearAllCompanionGathering } from './companionSystem';
 import type { SimulationSystem } from './types';
 
 export const DAY_DURATION = 35;
@@ -28,6 +29,7 @@ export function enterDusk(state: GameState): void {
   state.activeDayEventId = null;
   state.activeDayEventOwnerId = null;
   state.startNightVotes = [];
+  clearAllCompanionGathering(state);
   applyDuskCampEffects(state.camp);
   for (const p of state.map.portals) {
     p.active = true;
@@ -66,6 +68,7 @@ export function enterDawn(state: GameState): void {
   state.zones = [];
   state.rallyPoint = null;
   state.focusTargetId = null;
+  clearAllCompanionGathering(state);
 
   const bonusTimber = 15;
   const bonusEssence = 10 + state.day * 5;
@@ -182,6 +185,7 @@ export function beginNextMorning(state: GameState): void {
   }
   state.rallyPoint = null;
   state.focusTargetId = null;
+  clearAllCompanionGathering(state);
 
   const count = state.companions.length;
   for (let i = 0; i < count; i++) {

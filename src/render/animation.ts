@@ -14,6 +14,7 @@ export interface UnitAnimPose {
 
 const TWO_PI = Math.PI * 2;
 const PLAYER_DASH_DURATION = 0.18;
+const PLAYER_ATTACK_ANIM_MAX = 0.18;
 const PLAYER_HIT_FLASH_MAX = 0.22;
 const COMPANION_ATTACK_ANIM_MAX = 0.22;
 const COMPANION_HIT_FLASH_MAX = 0.16;
@@ -63,11 +64,12 @@ export function computePlayerAnimPose(
   let scaleX = 1;
   let scaleY = 1;
   let rotation = 0;
-  const offsetX = 0;
+  let offsetX = 0;
   const offsetY = 0;
 
   const phase = hashEntityPhase(player.id);
   const speed = Math.hypot(player.vx, player.vy);
+  const attackAnim = player.attackAnim ?? 0;
 
   if (player.dashTimer > 0) {
     state = 'dash';
@@ -81,6 +83,19 @@ export function computePlayerAnimPose(
       scaleY = 0.86;
       rotation = flip * 0.16;
     }
+  } else if (attackAnim > 0 && speed <= 8) {
+    state = 'attack';
+    const prog = clamp01(1 - attackAnim / PLAYER_ATTACK_ANIM_MAX);
+    animProgress = prog;
+    animTime = prog * PLAYER_ATTACK_ANIM_MAX;
+    const snap = Math.sin(prog * Math.PI);
+    if (reducedMotion) {
+      scaleX = 1 + 0.05 * snap;
+    } else {
+      scaleX = 1 + 0.12 * snap;
+      scaleY = 1 - 0.06 * snap;
+      offsetX = flip * 3.5 * snap;
+    }
   } else if (speed > 8) {
     state = 'walk';
     animTime = player.walkPhase / 11;
@@ -90,6 +105,12 @@ export function computePlayerAnimPose(
       scaleX = 1 - stretch;
       scaleY = 1 + stretch;
       rotation = Math.sin(player.walkPhase) * 0.085;
+      if (attackAnim > 0) {
+        const prog = clamp01(1 - attackAnim / PLAYER_ATTACK_ANIM_MAX);
+        const snap = Math.sin(prog * Math.PI);
+        scaleX *= 1 + 0.08 * snap;
+        offsetX = flip * 2.5 * snap;
+      }
     }
   } else {
     state = 'idle';

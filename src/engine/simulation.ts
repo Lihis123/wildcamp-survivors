@@ -43,7 +43,12 @@ import {
   triggerSynergyBurst,
   type FloatingTextOptions
 } from './systems/combat';
-import { COMPANION_PICKUP_ANCHOR_RADIUS, COMPANION_PICKUP_SELF_RADIUS } from './systems/companionSystem';
+import {
+  COMPANION_PICKUP_ANCHOR_RADIUS,
+  COMPANION_PICKUP_SELF_RADIUS,
+  toggleAllCompanionsGather,
+  toggleCompanionGather
+} from './systems/companionSystem';
 import { resolveDayEventOption } from './systems/daySystem';
 import {
   DAWN_DURATION,
@@ -111,6 +116,8 @@ export {
   skipMorningDraft,
   skipMorningDraftForPlayer,
   spawnBurstParticles,
+  toggleAllCompanionsGather,
+  toggleCompanionGather,
   triggerSynergyBurst
 };
 export type { CoopPlayerInit, FloatingTextOptions, SimulationSystem };
@@ -123,6 +130,7 @@ export function createEmptyInput(): InputState {
     recallPressed: false,
     burstPressed: false,
     dashPressed: false,
+    gatherPressed: false,
     startNightPressed: false
   };
 }
@@ -233,6 +241,8 @@ export function createNewGame(seed?: number, options: NewGameOptions = {}): Game
       dashMaxCooldown: 2.4,
       dashDirX: 1,
       dashDirY: 0,
+      attackCooldown: 0.25,
+      attackAnim: 0,
       statuses: []
     };
   }

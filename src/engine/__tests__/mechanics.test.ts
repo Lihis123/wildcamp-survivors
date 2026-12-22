@@ -182,18 +182,22 @@ describe('Phase 0 bug fixes & extensible core mechanics', () => {
     burst.burstPressed = true;
     stepSimulation(state, burst, FIXED_DT);
 
-    // Faint + Dawn Revive (clear zones so killer swings cleanly before companion kites)
+    // Faint + Dawn Revive (clear zones and stun companion so killer swings cleanly)
     state.zones = [];
     state.projectiles = [];
     state.companions[0].attackCooldown = 99;
+    state.companions[0].statuses = [
+      { id: 'stun', remaining: 1, duration: 1, potency: 0, stacks: 1, tickTimer: 0 }
+    ];
     state.player.x = 600;
     state.player.y = 600;
+    state.player.attackCooldown = 99;
     const killer = createEnemyInstance('k1', 'skirmisher', 'fire', 5, state.companions[0].x + 10, state.companions[0].y);
     killer.damage = 9999;
     killer.attackCooldown = 0;
     state.companions[0].hp = 1;
-    state.enemies.push(killer);
-    for (let i = 0; i < 30; i++) {
+    state.enemies = [killer];
+    for (let i = 0; i < 60; i++) {
       stepSimulation(state, createEmptyInput(), FIXED_DT);
       if (state.companions[0].fainted) break;
     }

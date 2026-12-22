@@ -440,6 +440,8 @@ export interface PlayerState {
   dashMaxCooldown: number;
   dashDirX: number;
   dashDirY: number;
+  attackCooldown?: number;
+  attackAnim?: number;
   statuses: StatusInstance[];
   downed?: boolean;
   reviveProgress?: number;
@@ -482,6 +484,7 @@ export interface CompanionInstance {
   hitFlash: number;
   attackAnim: number;
   targetId: string | null;
+  gathering?: boolean;
   statuses: StatusInstance[];
 }
 
@@ -539,7 +542,7 @@ export interface ProjectileLandZone {
 
 export interface Projectile {
   id: string;
-  owner: 'companion' | 'camp' | 'enemy';
+  owner: 'companion' | 'camp' | 'enemy' | 'player';
   sourceId?: string;
   sourceSpeciesId?: string;
   element: ElementType;
@@ -750,6 +753,7 @@ export interface InputState {
   recallPressed: boolean;
   burstPressed: boolean;
   dashPressed: boolean;
+  gatherPressed: boolean;
   startNightPressed: boolean;
 }
 

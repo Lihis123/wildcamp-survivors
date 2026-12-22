@@ -228,6 +228,174 @@ export function isCellReachable(navGrid: NavGrid, x: number, y: number): boolean
   return navGrid.dist[gy * navGrid.cols + gx] >= 0;
 }
 
+const ASTAR_DIRS = [
+  [1, 0, 1],
+  [-1, 0, 1],
+  [0, 1, 1],
+  [0, -1, 1],
+  [1, 1, Math.SQRT2],
+  [1, -1, Math.SQRT2],
+  [-1, 1, Math.SQRT2],
+  [-1, -1, Math.SQRT2]
+] as const;
+
+let astarCap = 0;
+let astarGScore = new Float32Array(0);
+let astarParent = new Int16Array(0);
+let astarClosedStamp = new Uint32Array(0);
+let astarOpenStamp = new Uint32Array(0);
+let astarHeapIdx = new Int16Array(0);
+let astarHeapF = new Float32Array(0);
+let astarStamp = 0;
+
+function ensureAstarBuffers(total: number): void {
+  if (astarCap >= total) return;
+  astarCap = total;
+  astarGScore = new Float32Array(total);
+  astarParent = new Int16Array(total);
+  astarClosedStamp = new Uint32Array(total);
+  astarOpenStamp = new Uint32Array(total);
+  astarHeapIdx = new Int16Array(total * 2);
+  astarHeapF = new Float32Array(total * 2);
+}
+
+export function findNavWaypoint(
+  navGrid: NavGrid,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number
+): Vec2 | null {
+  const { cols, rows, cellSize, originX, originY, blocked } = navGrid;
+  if (cols <= 0 || rows <= 0) return null;
+
+  const sx = Math.max(0, Math.min(cols - 1, Math.floor((fromX - originX) / cellSize)));
+  const sy = Math.max(0, Math.min(rows - 1, Math.floor((fromY - originY) / cellSize)));
+  const tx = Math.max(0, Math.min(cols - 1, Math.floor((toX - originX) / cellSize)));
+  const ty = Math.max(0, Math.min(rows - 1, Math.floor((toY - originY) / cellSize)));
+
+  if (sx === tx && sy === ty) return null;
+
+  const total = cols * rows;
+  ensureAstarBuffers(total);
+
+  astarStamp = (astarStamp + 1) >>> 0;
+  if (astarStamp === 0) {
+    astarClosedStamp.fill(0);
+    astarOpenStamp.fill(0);
+    astarStamp = 1;
+  }
+  const stamp = astarStamp;
+
+  const startIdx = sy * cols + sx;
+  const goalIdx = ty * cols + tx;
+
+  astarGScore[startIdx] = 0;
+  astarParent[startIdx] = -1;
+  astarOpenStamp[startIdx] = stamp;
+
+  let heapSize = 0;
+  const pushHeap = (idx: number, f: number): void => {
+    let i = heapSize++;
+    astarHeapIdx[i] = idx;
+    astarHeapF[i] = f;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (astarHeapF[p] <= astarHeapF[i]) break;
+      const ti = astarHeapIdx[p];
+      const tf = astarHeapF[p];
+      astarHeapIdx[p] = astarHeapIdx[i];
+      astarHeapF[p] = astarHeapF[i];
+      astarHeapIdx[i] = ti;
+      astarHeapF[i] = tf;
+      i = p;
+    }
+  };
+  const popHeap = (): number => {
+    const out = astarHeapIdx[0];
+    heapSize--;
+    if (heapSize > 0) {
+      astarHeapIdx[0] = astarHeapIdx[heapSize];
+      astarHeapF[0] = astarHeapF[heapSize];
+      let i = 0;
+      while (true) {
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < heapSize && astarHeapF[l] < astarHeapF[smallest]) smallest = l;
+        if (r < heapSize && astarHeapF[r] < astarHeapF[smallest]) smallest = r;
+        if (smallest === i) break;
+        const ti = astarHeapIdx[i];
+        const tf = astarHeapF[i];
+        astarHeapIdx[i] = astarHeapIdx[smallest];
+        astarHeapF[i] = astarHeapF[smallest];
+        astarHeapIdx[smallest] = ti;
+        astarHeapF[smallest] = tf;
+        i = smallest;
+      }
+    }
+    return out;
+  };
+
+  pushHeap(startIdx, Math.hypot(tx - sx, ty - sy));
+
+  let found = false;
+  while (heapSize > 0) {
+    const curr = popHeap();
+    if (curr === goalIdx) {
+      found = true;
+      break;
+    }
+    if (astarClosedStamp[curr] === stamp) continue;
+    astarClosedStamp[curr] = stamp;
+
+    const cx = curr % cols;
+    const cy = (curr - cx) / cols;
+    const baseG = astarGScore[curr];
+
+    for (let d = 0; d < 8; d++) {
+      const dir = ASTAR_DIRS[d];
+      const dx = dir[0];
+      const dy = dir[1];
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const nIdx = ny * cols + nx;
+      if (astarClosedStamp[nIdx] === stamp) continue;
+      if (nIdx !== goalIdx && blocked[nIdx]) continue;
+      if (dx !== 0 && dy !== 0) {
+        const b1 = blocked[cy * cols + nx];
+        const b2 = blocked[ny * cols + cx];
+        if (b1 && b2) continue;
+      }
+      const tentativeG = baseG + dir[2];
+      if (astarOpenStamp[nIdx] !== stamp || tentativeG < astarGScore[nIdx]) {
+        astarOpenStamp[nIdx] = stamp;
+        astarGScore[nIdx] = tentativeG;
+        astarParent[nIdx] = curr;
+        pushHeap(nIdx, tentativeG + Math.hypot(tx - nx, ty - ny));
+      }
+    }
+  }
+
+  if (!found) return null;
+
+  // Walk back from goal to find the next cell (and 2nd cell for smoother steering)
+  let nextIdx = goalIdx;
+  let secondIdx = -1;
+  while (astarParent[nextIdx] !== -1 && astarParent[nextIdx] !== startIdx) {
+    secondIdx = nextIdx;
+    nextIdx = astarParent[nextIdx];
+  }
+  const chosenIdx = secondIdx !== -1 ? secondIdx : nextIdx;
+  const gx = chosenIdx % cols;
+  const gy = (chosenIdx - gx) / cols;
+  return {
+    x: originX + (gx + 0.5) * cellSize,
+    y: originY + (gy + 0.5) * cellSize
+  };
+}
+
 export function generateDynamicMap(
   runSeed: number,
   day: number,

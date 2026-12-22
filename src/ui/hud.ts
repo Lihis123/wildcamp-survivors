@@ -12,10 +12,11 @@ import type { GameState } from '../engine/types';
 import { assetManager } from '../render/assets';
 
 interface PartySlotRefs {
-  root: HTMLElement;
+  root: HTMLButtonElement;
   dot: HTMLElement;
   name: HTMLElement;
   meta: HTMLElement;
+  gatherBadge: HTMLElement;
   fill: HTMLElement;
 }
 
@@ -26,6 +27,8 @@ export interface HudActions {
   onDash: () => void;
   onRecall: () => void;
   onBurst: () => void;
+  onGatherAll: () => void;
+  onTogglePetGather: (companionId: string) => void;
   onDismissTip: (tipId: string) => void;
 }
 
@@ -50,6 +53,7 @@ export class HudController {
   private phaseTimer = document.getElementById('hud-phase-timer') as HTMLElement;
   private heatBadge = document.getElementById('hud-heat') as HTMLElement | null;
   private biomeEl = document.getElementById('hud-biome') as HTMLElement;
+  private btnGather = document.getElementById('btn-gather') as HTMLButtonElement | null;
   private btnCampUpgrades = document.getElementById('btn-camp-upgrades') as HTMLButtonElement;
   private campBadge = document.getElementById('hud-camp-badge') as HTMLElement;
   private btnStartNight = document.getElementById('btn-start-night') as HTMLButtonElement;
@@ -77,8 +81,15 @@ export class HudController {
   private partySlots = new Map<string, PartySlotRefs>();
   private lastPartyIdsSig = '';
   private lastBuffSig = '';
+  private lastGatherBtnSig = '';
+  private actions: HudActions;
 
   constructor(actions: HudActions) {
+    this.actions = actions;
+    this.btnGather?.addEventListener('click', (e) => {
+      if (e.detail > 0) this.btnGather?.blur();
+      actions.onGatherAll();
+    });
     this.btnCampUpgrades.addEventListener('click', () => actions.onOpenCamp());
     this.btnStartNight.addEventListener('click', () => actions.onStartNight());
     this.btnPause.addEventListener('click', () => actions.onPause());
@@ -177,11 +188,39 @@ export class HudController {
     this.timberEl.textContent = String(state.resources.timber);
     this.essenceEl.textContent = String(state.resources.essence);
 
+    const visibleCompanions = getPlayerCompanions(state, localPlayer.id);
+    const activeEligible = visibleCompanions.filter((c) => !c.fainted);
+    const gatheringCount = activeEligible.filter((c) => Boolean(c.gathering)).length;
+    const pickupsLeft = state.map.pickups.reduce((n, p) => n + (p.collected ? 0 : 1), 0);
+
     // Phase pill
     if (state.phase === 'DAY') {
       this.phaseBadge.textContent = `DAY ${state.day}`;
       this.phaseBadge.dataset.phase = 'day';
       this.phaseTimer.textContent = formatTimer(state.phaseTimer);
+      if (this.btnGather) {
+        this.btnGather.hidden = false;
+        const allGathering = activeEligible.length > 0 && gatheringCount === activeEligible.length;
+        const gatherDisabled =
+          localPlayer.downed ||
+          activeEligible.length === 0 ||
+          (!allGathering && pickupsLeft === 0);
+        const label = allGathering
+          ? `Recall Pets (${gatheringCount}/${activeEligible.length})`
+          : gatheringCount > 0
+            ? `Gather All (${pickupsLeft})`
+            : pickupsLeft > 0
+              ? `Gather (${pickupsLeft})`
+              : 'Gathered';
+        const sig = `${label}|${allGathering ? 1 : 0}|${gatherDisabled ? 1 : 0}`;
+        if (sig !== this.lastGatherBtnSig) {
+          this.lastGatherBtnSig = sig;
+          this.btnGather.innerHTML = `${label} <span class="kbd-hint">G</span>`;
+          this.btnGather.classList.toggle('is-active', gatheringCount > 0);
+          this.btnGather.setAttribute('aria-pressed', gatheringCount > 0 ? 'true' : 'false');
+          this.btnGather.disabled = gatherDisabled;
+        }
+      }
       this.btnStartNight.hidden = false;
       if (state.coopMode) {
         const { votes, total } = getStartNightVoteCounts(state);
@@ -198,6 +237,7 @@ export class HudController {
       this.phaseBadge.textContent = `DUSK ${state.day}`;
       this.phaseBadge.dataset.phase = 'dusk';
       this.phaseTimer.textContent = formatTimer(state.phaseTimer);
+      if (this.btnGather) this.btnGather.hidden = true;
       this.btnStartNight.hidden = true;
       this.btnCampUpgrades.hidden = true;
     } else if (state.phase === 'NIGHT') {
@@ -205,12 +245,14 @@ export class HudController {
       this.phaseBadge.textContent = `NIGHT ${state.day}`;
       this.phaseBadge.dataset.phase = 'night';
       this.phaseTimer.textContent = `${remaining} left`;
+      if (this.btnGather) this.btnGather.hidden = true;
       this.btnStartNight.hidden = true;
       this.btnCampUpgrades.hidden = true;
     } else {
       this.phaseBadge.textContent = `DAWN`;
       this.phaseBadge.dataset.phase = 'day';
       this.phaseTimer.textContent = 'Safe!';
+      if (this.btnGather) this.btnGather.hidden = true;
       this.btnStartNight.hidden = true;
       this.btnCampUpgrades.hidden = true;
     }
@@ -294,15 +336,20 @@ export class HudController {
     }
 
     // Companion party strip: only rebuild DOM when roster IDs/order change; update in place otherwise
-    const visibleCompanions = getPlayerCompanions(state, localPlayer.id);
     const partyIdsSig = visibleCompanions.map((c) => c.id).join('|');
     if (partyIdsSig !== this.lastPartyIdsSig) {
       this.lastPartyIdsSig = partyIdsSig;
       this.partySlots.clear();
       this.partyStrip.replaceChildren();
       for (const c of visibleCompanions) {
-        const slot = document.createElement('div');
+        const slot = document.createElement('button');
+        slot.type = 'button';
         slot.className = 'party-slot';
+        const compId = c.id;
+        slot.addEventListener('click', (e) => {
+          if (e.detail > 0) slot.blur();
+          this.actions.onTogglePetGather(compId);
+        });
 
         const top = document.createElement('div');
         top.className = 'party-top';
@@ -324,29 +371,52 @@ export class HudController {
         const metaRow = document.createElement('div');
         metaRow.className = 'party-meta';
 
+        const gatherBadge = document.createElement('span');
+        gatherBadge.className = 'party-gather-badge';
+        gatherBadge.textContent = 'FORAGE';
+        gatherBadge.hidden = true;
+
         const track = document.createElement('div');
         track.className = 'party-hp-track';
         const fill = document.createElement('div');
         fill.className = 'party-hp-fill';
         track.appendChild(fill);
 
-        slot.append(top, metaRow, track);
+        slot.append(top, metaRow, gatherBadge, track);
         this.partyStrip.appendChild(slot);
-        this.partySlots.set(c.id, { root: slot, dot, name, meta: metaRow, fill });
+        this.partySlots.set(c.id, { root: slot, dot, name, meta: metaRow, gatherBadge, fill });
       }
     }
 
+    const isDay = state.phase === 'DAY';
     for (const c of visibleCompanions) {
       const refs = this.partySlots.get(c.id);
       if (!refs) continue;
       const meta = getElementMeta(c.element);
+      const isGathering = Boolean(isDay && c.gathering && !c.fainted);
+      const canToggleGather = Boolean(
+        isDay && !c.fainted && !localPlayer.downed && (isGathering || pickupsLeft > 0)
+      );
       refs.root.classList.toggle('is-fainted', c.fainted);
-      refs.root.style.borderColor = meta.color;
+      refs.root.classList.toggle('can-gather', canToggleGather);
+      refs.root.classList.toggle('is-gathering', isGathering);
+      refs.root.disabled = !canToggleGather;
+      refs.root.setAttribute('aria-pressed', isGathering ? 'true' : 'false');
+      const ariaLabel = isGathering
+        ? `${c.formName} — foraging resources, click to recall`
+        : canToggleGather
+          ? `${c.formName} — click to send foraging for resources`
+          : `${c.formName} Lv.${c.level}`;
+      if (refs.root.getAttribute('aria-label') !== ariaLabel) {
+        refs.root.setAttribute('aria-label', ariaLabel);
+      }
+      refs.root.style.borderColor = isGathering ? '#8ff0a4' : meta.color;
       refs.dot.style.backgroundColor = meta.color;
       refs.dot.textContent = meta.glyph;
       if (refs.name.textContent !== c.formName) refs.name.textContent = c.formName;
       const levelText = `Lv.${c.level} ${'★'.repeat(c.stage)}`;
       if (refs.meta.textContent !== levelText) refs.meta.textContent = levelText;
+      refs.gatherBadge.hidden = !isGathering;
       refs.fill.style.backgroundColor = c.fainted ? '#7a7a7a' : meta.light;
       refs.fill.style.width = `${Math.max(0, Math.min(100, (c.hp / c.maxHp) * 100))}%`;
     }
@@ -365,7 +435,7 @@ export class HudController {
     const rallyActive = state.coopMode
       ? Boolean(localPlayer.rallyPoint || localPlayer.focusTargetId)
       : state.rallyPoint !== null || state.focusTargetId !== null;
-    this.btnRecall.classList.toggle('is-active', rallyActive);
+    this.btnRecall.classList.toggle('is-active', rallyActive || gatheringCount > 0);
     const curBurst = state.coopMode ? (localPlayer.burstCharge ?? 0) : state.burstCharge;
     const maxBurst = state.coopMode ? (localPlayer.burstMax ?? state.burstMax) : state.burstMax;
     const pct = Math.floor((curBurst / maxBurst) * 100);

@@ -48,6 +48,15 @@
 
           <div class="hud-cluster hud-right">
             <button
+              id="btn-gather"
+              type="button"
+              class="btn-pill btn-gather"
+              aria-pressed="false"
+              hidden
+            >
+              Gather <span class="kbd-hint">G</span>
+            </button>
+            <button
               id="btn-camp-upgrades"
               type="button"
               class="btn-pill btn-camp"
@@ -124,8 +133,8 @@
             Draft elemental companions each morning, explore a newly generated map by day to reinforce your persistent camp and capture shrines, then survive escalating waves each night.
           </p>
           <ul class="feature-list">
-            <li><strong>Controls (PC):</strong> WASD / Arrows move · Shift Dash · Click Enemy Focus / Ground Rally · R Recall · Space/E Burst · C Camp · N Start Night</li>
-            <li><strong>Controls (Touch):</strong> Left-side drag to move · Tap enemy to Focus / ground to Rally · Right buttons for Dash, Recall &amp; Burst</li>
+            <li><strong>Controls (PC):</strong> WASD / Arrows move (Trainer auto-attacks) · Shift Dash · Day: G Gather / click pet to forage · Click Enemy Focus / Ground Rally · R Recall · Space/E Burst · C Camp · N Start Night</li>
+            <li><strong>Controls (Touch):</strong> Left-side drag to move (Trainer auto-attacks) · Day: tap Gather or a pet slot to forage · Tap enemy to Focus / ground to Rally · Right buttons for Dash, Recall &amp; Burst</li>
             <li><strong>Rules:</strong> Protect both Trainer HP and Camp HP. Duplicate cards upgrade companions and evolve them at Lv.3 &amp; Lv.5.</li>
           </ul>
           <div class="title-meta-bar">
@@ -249,7 +258,7 @@
           <section class="pause-section">
             <h2>Controls</h2>
             <p class="small-copy">
-              Move with WASD/Arrows or left-screen touch drag. Press <strong>Shift</strong> (or Dash button) for a brief invulnerable dodge. Click an enemy to <strong>Focus</strong> fire, or click the ground to drop a Rally Beacon. Use <strong>Recall (R)</strong> to clear Rally/Focus and <strong>Burst (Space/E)</strong> during Night when charged.
+              Move with WASD/Arrows or left-screen touch drag; your Trainer automatically fires class attacks at the focused or nearest enemy in range. Press <strong>Shift</strong> (or Dash button) for a brief invulnerable dodge. During <strong>Day</strong>, press <strong>G</strong> (or tap <strong>Gather</strong> / a pet slot) to send pets foraging across the map for Timber, berries, and Charge. Click an enemy to <strong>Focus</strong> fire, or click the ground to drop a Rally Beacon. Use <strong>Recall (R)</strong> to recall foraging pets or clear Rally/Focus, and <strong>Burst (Space/E)</strong> during Night when charged.
             </p>
           </section>
           <form method="dialog" class="modal-actions">
