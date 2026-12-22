@@ -73,6 +73,25 @@ function drawElementGlyphBadge(
   }
 }
 
+let cachedSoftShadowCanvas: HTMLCanvasElement | null = null;
+function getSoftShadowCanvas(): HTMLCanvasElement | null {
+  if (cachedSoftShadowCanvas) return cachedSoftShadowCanvas;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const gCtx = c.getContext('2d');
+  if (!gCtx) return null;
+  const grad = gCtx.createRadialGradient(32, 32, 4, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(8, 12, 14, 0.92)');
+  grad.addColorStop(0.55, 'rgba(8, 12, 14, 0.52)');
+  grad.addColorStop(1, 'rgba(8, 12, 14, 0)');
+  gCtx.fillStyle = grad;
+  gCtx.fillRect(0, 0, 64, 64);
+  cachedSoftShadowCanvas = c;
+  return c;
+}
+
 export function drawGroundShadow(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -83,13 +102,19 @@ export function drawGroundShadow(
   alpha = 0.34
 ): void {
   const shrink = Math.max(0.5, 1 - z * 0.008);
-  const rx = radius * shrink * zoom;
-  const ry = rx * GROUND_TILT * 0.65;
+  const rx = radius * shrink * zoom * 1.18;
+  const ry = rx * GROUND_TILT * 0.68;
+  const sprite = getSoftShadowCanvas();
   ctx.save();
-  ctx.fillStyle = `rgba(10, 12, 16, ${alpha})`;
-  ctx.beginPath();
-  ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (sprite) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.95));
+    ctx.drawImage(sprite, sx - rx, sy - ry, rx * 2, ry * 2);
+  } else {
+    ctx.fillStyle = `rgba(10, 12, 16, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -221,8 +246,11 @@ function getPixelPondCanvas(biome: BiomeId, radius: number, variant: number): HT
         // Outer damp dark turf shadow rim
         setPx(x, y, theme.bankOuter, 175);
       } else if (norm > 0.96) {
-        // Earthy/mossy shoreline lip
-        setPx(x, y, theme.bankLip, 255);
+        // Earthy/mossy shoreline lip blended with sparse moss flecks
+        const mossFleck =
+          (biome === 'woodland' || biome === 'fen' || biome === 'ruins') &&
+          ((x * 17 + y * 31 + v * 13) % 11) < 3;
+        setPx(x, y, mossFleck ? [54, 78, 48] : theme.bankLip, 255);
       } else {
         // Recessed vertical inner bank wall along the top/north shoreline
         const dyWater = (y - cy - 2.6) / (halfH * 0.96);

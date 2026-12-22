@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "assetRevision": 2,
+  "assetRevision": 3,
   "sprites": {
     "trainers": {
       "ranger": {
@@ -227,6 +227,10 @@
     "obstacles": {
       "tree": {
         "src": "./assets/sprites/obstacles/tree.png",
+        "pixelArt": true
+      },
+      "fen_tree": {
+        "src": "./assets/sprites/obstacles/fen_tree.png",
         "pixelArt": true
       },
       "rock": {

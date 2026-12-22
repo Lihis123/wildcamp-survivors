@@ -793,8 +793,13 @@ export class Renderer {
     const angle = Math.atan2(sp.y - cy, sp.x - cx);
     const rx = vp.width * 0.5 - pad;
     const ry = vp.height * 0.5 - (pad + 38);
-    const px = cx + Math.cos(angle) * Math.min(rx, ry / Math.max(0.01, Math.abs(Math.sin(angle)))) * (Math.abs(Math.cos(angle)) * ry > Math.abs(Math.sin(angle)) * rx ? 1 : 0.95);
-    const py = cy + Math.sin(angle) * Math.min(ry, rx / Math.max(0.01, Math.abs(Math.cos(angle)))) * 0.92;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const tx = Math.abs(cosA) > 1e-4 ? rx / Math.abs(cosA) : Infinity;
+    const ty = Math.abs(sinA) > 1e-4 ? ry / Math.abs(sinA) : Infinity;
+    const t = Math.min(tx, ty);
+    const px = cx + cosA * t;
+    const py = cy + sinA * t;
 
     const clampedX = Math.max(pad, Math.min(vp.width - pad, px));
     const clampedY = Math.max(pad + 50, Math.min(vp.height - pad - 60, py));

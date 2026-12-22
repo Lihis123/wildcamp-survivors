@@ -10,8 +10,8 @@ import { worldToScreen, GROUND_TILT, type Camera, type Viewport } from './projec
  */
 export const TERRAIN_PATTERN_SCALE = 0.75;
 
-const OVERLAY_WIDTH = 1120;
-const OVERLAY_HEIGHT = 810;
+const OVERLAY_WIDTH = 1440;
+const OVERLAY_HEIGHT = 1040;
 const BORDER_SEGMENTS = 72;
 const AMBIENT_MOTE_COUNT = 24;
 
@@ -378,6 +378,7 @@ export class TerrainRenderer {
   private overlaySpanX = 1360;
   private overlaySpanY = 1360 * GROUND_TILT;
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  private beaconGlowCanvas: HTMLCanvasElement | null = null;
 
   private ensureOverlayCanvas(): {
     canvas: HTMLCanvasElement;
@@ -412,6 +413,26 @@ export class TerrainRenderer {
       this.vignetteCanvas = c;
     }
     return this.vignetteCanvas;
+  }
+
+  private ensureBeaconGlowCanvas(): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    if (!this.beaconGlowCanvas) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const gCtx = c.getContext('2d');
+      if (gCtx) {
+        const grad = gCtx.createRadialGradient(64, 64, 14, 64, 64, 62);
+        grad.addColorStop(0, 'rgba(255, 224, 122, 0.36)');
+        grad.addColorStop(0.55, 'rgba(255, 198, 86, 0.16)');
+        grad.addColorStop(1, 'rgba(255, 178, 60, 0)');
+        gCtx.fillStyle = grad;
+        gCtx.fillRect(0, 0, 128, 128);
+      }
+      this.beaconGlowCanvas = c;
+    }
+    return this.beaconGlowCanvas;
   }
 
   private bakeMapOverlay(
@@ -556,7 +577,6 @@ export class TerrainRenderer {
 
         const bayer = BAYER_4X4[by + (px & 3)];
         const mottle = smoothNoise2D(px * 0.22, py * 0.22, seed + 307);
-        const speck = fastHash2D(px, py, seed + 409);
         const idx = k * 4;
 
         // Warm darkened hearth dirt directly around the campfire
@@ -582,48 +602,48 @@ export class TerrainRenderer {
             setPixel(data, idx, mottle < 0.5 ? colors.edge : colors.bedDark, 210);
           }
         } else if (d > 8) {
-          // Main packed-earth road bed (3 mottled shades + pebble specks)
+          // Main packed-earth road bed (calm low-frequency mottled dirt clusters)
           if (isRuins) {
-            const tileX = ((px + (Math.floor(py / 8) % 2) * 5) % 10);
-            const tileY = py % 8;
+            const tileX = ((px + (Math.floor(py / 9) % 2) * 6) % 12);
+            const tileY = py % 9;
             if (tileX === 0 || tileY === 0) {
-              setPixel(data, idx, colors.lip, 180);
+              setPixel(data, idx, colors.lip, 175);
             } else {
-              const col = mottle < 0.35 ? colors.bedDark : mottle < 0.72 ? colors.bedMid : colors.bedLight;
-              setPixel(data, idx, col, 215);
+              const col = mottle < 0.34 ? colors.bedDark : mottle < 0.72 ? colors.bedMid : colors.bedLight;
+              setPixel(data, idx, col, 212);
             }
-          } else if (speck > 0.94) {
-            setPixel(data, idx, colors.lip, 180);
-          } else if (speck > 0.89) {
-            setPixel(data, idx, colors.center, 200);
           } else {
-            const col = mottle < 0.35 ? colors.bedDark : mottle < 0.7 ? colors.bedMid : colors.bedLight;
-            setPixel(data, idx, col, 224);
+            const col = mottle < 0.32 ? colors.bedDark : mottle < 0.72 ? colors.bedMid : colors.bedLight;
+            setPixel(data, idx, col, 216);
           }
         } else {
           // Worn lighter center track
-          const col = speck > 0.86 ? colors.bedLight : mottle < 0.45 ? colors.bedLight : colors.center;
-          setPixel(data, idx, col, 228);
+          const col = mottle < 0.48 ? colors.bedLight : colors.center;
+          setPixel(data, idx, col, 222);
         }
       }
     }
 
     ctx.putImageData(imgData, 0, 0);
 
-    // 3. Subtle crisp pixel-art stepping stones around the campfire hearth
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.15;
-      const rr = 64 + (i % 2) * 7;
-      const stX = Math.round(toX(Math.cos(a) * rr));
-      const stY = Math.round(toY(Math.sin(a) * rr));
-      const sw = 6;
-      const sh = 4;
-      ctx.fillStyle = 'rgba(20, 18, 14, 0.48)';
-      ctx.fillRect(stX - 2, stY - 1, sw + 1, sh + 1);
+    // 3. Asymmetric natural stepping stones at road entrances into camp (no rigid brick circle)
+    const entryStoneCount = Math.min(5, Math.max(3, map.roads.length));
+    for (let i = 0; i < entryStoneCount; i++) {
+      const rawRoad = map.roads[i];
+      if (!rawRoad || rawRoad.length === 0) continue;
+      const baseAng = Math.atan2(rawRoad[0].y, rawRoad[0].x);
+      const jitter = ((i % 2 === 0 ? 1 : -1) * 0.14);
+      const rr = 66 + (i % 3) * 16;
+      const stX = Math.round(toX(Math.cos(baseAng + jitter) * rr));
+      const stY = Math.round(toY(Math.sin(baseAng + jitter) * rr));
+      const sw = 7 + (i % 2) * 2;
+      const sh = 5;
+      ctx.fillStyle = 'rgba(20, 18, 14, 0.42)';
+      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY - 1, sw, sh);
       ctx.fillStyle = palette.rockSide;
-      ctx.fillRect(stX - 3, stY - 2, sw, sh);
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw, sh);
       ctx.fillStyle = palette.rockTop;
-      ctx.fillRect(stX - 3, stY - 2, sw - 1, 2);
+      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw - 1, 2);
     }
 
     // 4. Crisp integer-snapped pixel-art ground micro-decals
@@ -820,22 +840,16 @@ export class TerrainRenderer {
     ctx.restore();
 
     if (state.phase === 'DAY' && hasAnyAffordableCampAction(state.camp, state.resources)) {
-      const pulse = 1 + Math.sin(state.time * 4) * 0.08;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 214, 102, 0.58)';
-      ctx.lineWidth = Math.max(1.5, 2.5 * zoom);
-      ctx.beginPath();
-      ctx.ellipse(
-        center.x,
-        center.y,
-        74 * pulse * zoom,
-        74 * pulse * GROUND_TILT * zoom,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-      ctx.restore();
+      const pulse = 1 + Math.sin(state.time * 3.2) * 0.08;
+      const beacon = this.ensureBeaconGlowCanvas();
+      if (beacon) {
+        const bw = 178 * pulse * zoom;
+        const bh = bw * GROUND_TILT;
+        ctx.save();
+        ctx.globalAlpha = 0.72 + Math.sin(state.time * 3.2) * 0.18;
+        ctx.drawImage(beacon, center.x - bw * 0.5, center.y - bh * 0.5, bw, bh);
+        ctx.restore();
+      }
     }
   }
 
