@@ -612,13 +612,14 @@ export class TerrainRenderer {
         const mottle = smoothNoise2D(px * 0.22, py * 0.22, seed + 307);
         const idx = k * 4;
 
-        // Warm darkened hearth dirt directly around the campfire
-        const campR = Math.hypot(wx, wy);
-        if (campR < 68 + edgeNoise * 0.5) {
-          if (campR < 38 || mottle < 0.45) {
-            setPixel(data, idx, colors.hearthCore, 195);
+        // Warm darkened hearth dirt softly Bayer-dithered beneath the campfire
+        const campR = Math.hypot(wx, wy) + edgeNoise * 0.45;
+        if (campR < 62) {
+          const t = Math.max(0, Math.min(1, (62 - campR) / 32));
+          if (t > bayer) {
+            setPixel(data, idx, mottle < 0.55 ? colors.hearthCore : colors.bedDark, 185);
           } else {
-            setPixel(data, idx, colors.bedDark, 220);
+            setPixel(data, idx, colors.bedDark, 212);
           }
           continue;
         }
@@ -676,43 +677,6 @@ export class TerrainRenderer {
     ctx.arc(0, 0, 128, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-
-    // Subtle irregular flat paving pebbles tucked loosely around the firepit
-    const pebbleAngles = [0.25, 1.05, 1.85, 2.75, 3.65, 4.45, 5.4];
-    for (let i = 0; i < pebbleAngles.length; i++) {
-      const a = pebbleAngles[i] + ((seed % 11) * 0.04);
-      const rr = 46 + ((i * 7 + seed) % 14);
-      const stX = Math.round(toX(Math.cos(a) * rr));
-      const stY = Math.round(toY(Math.sin(a) * rr));
-      const sw = 7 + (i % 3) * 2;
-      const sh = 4 + (i % 2);
-      ctx.fillStyle = 'rgba(20, 18, 14, 0.28)';
-      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY, sw, sh);
-      ctx.fillStyle = 'rgba(104, 106, 98, 0.36)';
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 1, sw, sh);
-      ctx.fillStyle = 'rgba(182, 186, 174, 0.18)';
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 1, sw - 2, 1);
-    }
-
-    // Asymmetric flat stepping stones at road entrances into camp
-    const entryStoneCount = Math.min(5, Math.max(3, map.roads.length));
-    for (let i = 0; i < entryStoneCount; i++) {
-      const rawRoad = map.roads[i];
-      if (!rawRoad || rawRoad.length === 0) continue;
-      const baseAng = Math.atan2(rawRoad[0].y, rawRoad[0].x);
-      const jitter = (i % 2 === 0 ? 1 : -1) * 0.14;
-      const rr = 140 + (i % 2) * 18;
-      const stX = Math.round(toX(Math.cos(baseAng + jitter) * rr));
-      const stY = Math.round(toY(Math.sin(baseAng + jitter) * rr));
-      const sw = 8 + (i % 2) * 2;
-      const sh = 5;
-      ctx.fillStyle = 'rgba(20, 18, 14, 0.42)';
-      ctx.fillRect(stX - Math.floor(sw / 2) + 1, stY - 1, sw, sh);
-      ctx.fillStyle = palette.rockSide;
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw, sh);
-      ctx.fillStyle = palette.rockTop;
-      ctx.fillRect(stX - Math.floor(sw / 2), stY - 2, sw - 1, 2);
-    }
 
     // 4. Crisp integer-snapped pixel-art ground micro-decals
     const decals = generateBiomeDecals(map, campSafeRadius);

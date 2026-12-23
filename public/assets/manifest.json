@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "assetRevision": 5,
+  "assetRevision": 6,
   "sprites": {
     "trainers": {
       "ranger": {
@@ -361,7 +361,9 @@
     "campStructures": {
       "campfire": {
         "src": "./assets/sprites/camp/campfire.png",
-        "pixelArt": true
+        "pixelArt": true,
+        "frames": 4,
+        "fps": 7
       },
       "tent": {
         "src": "./assets/sprites/camp/tent.png",

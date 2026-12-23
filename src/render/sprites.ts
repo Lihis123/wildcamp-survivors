@@ -507,7 +507,7 @@ export function drawCampStructure25D(
   ctx.save();
   if (st.kind === 'campfire') {
     const r = st.radius * zoom;
-    // Camp HP ground arc (subtle thin ring at full HP so Day camp feels warm & uncluttered)
+    // Camp HP ground arc (hidden at full HP so Day camp feels clean & natural)
     const hpRatio = Math.max(0, camp.hp / camp.maxHp);
     const ringR = (camp.radius + 26) * zoom;
     if (hpRatio < 0.999) {
@@ -520,12 +520,6 @@ export function drawCampStructure25D(
       ctx.strokeStyle = hpRatio > 0.5 ? '#6ee787' : hpRatio > 0.25 ? '#ffd166' : '#ff6b6b';
       ctx.beginPath();
       ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, -Math.PI * 0.5, -Math.PI * 0.5 + hpRatio * Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = 'rgba(255, 224, 150, 0.16)';
-      ctx.lineWidth = Math.max(1, 1.5 * zoom);
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, ringR, ringR * GROUND_TILT, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -558,20 +552,28 @@ export function drawCampStructure25D(
     // Warm ground light pool beneath campfire
     const glow = getLanternGlowCanvas();
     if (glow) {
-      const gw = (175 + camp.upgrades.hearth * 22) * zoom;
+      const gw = (180 + camp.upgrades.hearth * 22) * zoom;
       const gh = gw * GROUND_TILT;
       ctx.save();
-      ctx.globalAlpha = 0.36 + Math.sin(time * 9) * 0.05;
+      ctx.globalAlpha = 0.36 + Math.sin(time * 8) * 0.05;
       ctx.drawImage(glow, sx - gw * 0.5, sy - gh * 0.5, gw, gh);
       ctx.restore();
     }
 
-    // Custom campfire sprite base (only draw procedural stone ring/logs when sprite is absent)
+    // 4-frame animated 32-bit HD-2D campfire sprite sheet (stone ring centered on sx, sy)
     const fireSpec = assets.resolveCampStructureSprite('campfire');
-    const drewFireBase = assets.drawSprite25D(ctx, fireSpec, sx, sy + 8 * zoom, 58 * zoom, false, {
-      animState: 'idle',
-      animTime: time
-    });
+    const drewFireBase = assets.drawSprite25D(
+      ctx,
+      fireSpec,
+      sx,
+      sy + 20 * zoom,
+      (74 + camp.upgrades.hearth * 2) * zoom,
+      false,
+      {
+        animState: 'idle',
+        animTime: time
+      }
+    );
     if (!drewFireBase) {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
@@ -596,52 +598,32 @@ export function drawCampStructure25D(
       ctx.moveTo(sx + 14 * zoom, sy - 4 * zoom);
       ctx.lineTo(sx - 14 * zoom, sy + 6 * zoom);
       ctx.stroke();
+
+      // Procedural flame fallback only when sprite sheet is unavailable
+      const p = Math.max(2, Math.round((2.6 + camp.upgrades.hearth * 0.2) * zoom));
+      const frame = Math.floor(time * 10) % 4;
+      const fx = Math.round(sx);
+      const fy = Math.round(sy);
+      const sway = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+      const hAdd = frame === 2 ? 1 : 0;
+      ctx.fillStyle = '#d44818';
+      ctx.fillRect(fx - p * 3, fy - p * 4, p * 6, p * 4);
+      ctx.fillRect(fx - p * 2 + sway * p, fy - p * (6 + hAdd), p * 4, p * (2 + hAdd));
+      ctx.fillStyle = '#ffc93c';
+      ctx.fillRect(fx - p * 2, fy - p * 3, p * 4, p * 3);
+      ctx.fillStyle = '#fff6b8';
+      ctx.fillRect(fx - p, fy - p * 2, p * 2, p * 2);
     }
 
-    // Crisp animated 5-color pixel-art flame flickering at ~10fps cadence
-    const p = Math.max(2, Math.round((3.4 + camp.upgrades.hearth * 0.28) * zoom));
-    const frame = Math.floor(time * 10) % 4;
-    const fx = Math.round(sx);
-    const fy = Math.round(sy + 1 * zoom);
-    const sway = frame === 1 ? -1 : frame === 3 ? 1 : 0;
-    const hAdd = frame === 2 ? 2 : frame === 1 ? 1 : 0;
-
-    // Deep crimson outer base silhouette
-    ctx.fillStyle = '#9e2614';
-    ctx.fillRect(fx - p * 4, fy - p * 2, p * 8, p * 2);
-    ctx.fillRect(fx - p * 3, fy - p * 5, p * 6, p * 3);
-
-    // Outer rich orange-red tongues
-    ctx.fillStyle = '#d44818';
-    ctx.fillRect(fx - p * 4, fy - p * 3, p * 8, p * 2);
-    ctx.fillRect(fx - p * 3, fy - p * 6, p * 6, p * 3);
-    ctx.fillRect(fx - p * 2 + sway * p, fy - p * (8 + hAdd), p * 4, p * (2 + hAdd));
-    ctx.fillRect(fx - p + sway * p, fy - p * (10 + hAdd), p * 2, p * 2);
-
-    // Mid bright amber-orange flame
-    ctx.fillStyle = '#f57c22';
-    ctx.fillRect(fx - p * 3, fy - p * 3, p * 6, p * 3);
-    ctx.fillRect(fx - p * 2, fy - p * 5, p * 4, p * 2);
-    ctx.fillRect(fx - p + sway * p, fy - p * (8 + hAdd), p * 2, p * (3 + hAdd));
-
-    // Inner golden yellow flame
-    ctx.fillStyle = '#ffc93c';
-    ctx.fillRect(fx - p * 2, fy - p * 2, p * 4, p * 2);
-    ctx.fillRect(fx - p, fy - p * 5, p * 2, p * 3);
-
-    // Hot white-yellow core
-    ctx.fillStyle = camp.upgrades.hearth >= 3 ? '#ffffff' : '#fff6b8';
-    ctx.fillRect(fx - p, fy - p * 2, p * 2, p * 2);
-
-    // 6 rising pixel warm ember sparks
-    for (let s = 0; s < 6; s++) {
-      const sp = (time * (0.72 + (s % 2) * 0.24) + s * 0.17) % 1;
-      const ex = Math.round(fx + Math.sin(time * 3.5 + s * 1.9) * p * 4.4);
-      const ey = Math.round(fy - p * 6 - sp * p * 14);
+    // Subtle rising pixel ember sparks matched to native sprite pixel density
+    const sparkSz = Math.max(1.5, Math.round(1.8 * zoom));
+    for (let s = 0; s < 5; s++) {
+      const sp = (time * (0.62 + (s % 2) * 0.22) + s * 0.21) % 1;
+      const ex = Math.round(sx + Math.sin(time * 3.1 + s * 2.2) * 14 * zoom);
+      const ey = Math.round(sy - (26 + sp * 36) * zoom);
       ctx.fillStyle = sp > 0.68 ? '#f06e22' : sp > 0.35 ? '#ffc93c' : '#fff0a8';
-      ctx.globalAlpha = 1 - sp;
-      const sz = Math.max(2, Math.round(p * 0.65));
-      ctx.fillRect(ex, ey, sz, sz);
+      ctx.globalAlpha = (1 - sp) * 0.85;
+      ctx.fillRect(ex, ey, sparkSz, sparkSz);
     }
     ctx.globalAlpha = 1;
   } else if (st.kind === 'tent') {
@@ -784,7 +766,7 @@ export function drawCampStructure25D(
         // Subtle bastion corner iron/gold brace + small flickering torch top
         ctx.fillStyle = lv >= 4 ? '#d4a63f' : '#808b94';
         ctx.fillRect(Math.round(sx - 18 * zoom), Math.round(sy - targetH * 0.48), Math.round(36 * zoom), Math.max(2, Math.round(4 * zoom)));
-        const tp = Math.max(2, Math.round(2.4 * zoom));
+        const tp = Math.max(1.5, Math.round(1.6 * zoom));
         const flick = Math.floor(time * 10 + st.x) % 2;
         ctx.fillStyle = '#f06e22';
         ctx.fillRect(Math.round(sx - tp), Math.round(sy - targetH - tp * (2 + flick)), tp * 2, tp * (2 + flick));
@@ -825,7 +807,7 @@ export function drawCampStructure25D(
   } else if (st.kind === 'watchtower') {
     if (assets.drawSprite25D(ctx, assets.resolveCampStructureSprite('watchtower'), sx, sy, 104 * zoom, false)) {
       // Flickering pixel-art brazier flame atop watchtower bowl
-      const tp = Math.max(2, Math.round(2.5 * zoom));
+      const tp = Math.max(1.5, Math.round(1.6 * zoom));
       const flick = Math.floor(time * 10 + st.x) % 3;
       const bx = Math.round(sx);
       const by = Math.round(sy - 95 * zoom);
